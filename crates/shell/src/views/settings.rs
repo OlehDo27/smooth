@@ -22,6 +22,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Clock => (g::CLOCK, tr("Clock")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -167,6 +168,9 @@ macro_rules! picks {
     };
 }
 
+/// What a space can be set to with one click: the name and the distance.
+pub const DISTANCES: [(&str, u16); 4] = [("Narrow", 24), ("Medium", SPACE), ("Wide", 160), ("Stretch", FILL)];
+
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -180,6 +184,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        _ => tr("Space"),
     }
 }
 
@@ -224,7 +229,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             l.pick(
                 tr("Hide by itself"),
@@ -232,22 +237,93 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows do not go under it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
+            if cfg.bar.hide != Hide::Never {
+                l.pick(tr("How it comes back"), "", picks!(cfg.bar.reveal, bar.reveal; tr("From the pointer") => Reveal::Wave, tr("In one piece") => Reveal::Slide));
+            }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
+            l.note(tr("Drag them along the bar to arrange them, or right-click one to move it."));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
+            l.section(tr("Spaces"));
+            l.note(tr("Empty room between islands. Drag it like the others, or turn the wheel over it to change the distance."));
+            for (n, s) in cfg.bar.order.iter().copied().enumerate().filter(|(_, i)| i.space().is_some()) {
+                let sub = n.checked_sub(1).map_or(String::new(), |n| tr("After: {}").replace("{}", island_name(cfg.bar.order[n])));
+                let mut v: Vec<Pick> = DISTANCES
+                    .iter()
+                    .map(|(name, w)| {
+                        (tr(name), cfg.bar.space(s) == Some(*w), {
+                            let w = *w;
+                            Rc::new(move |c: &mut Config| c.bar.set_space(s, w)) as Change
+                        })
+                    })
+                    .collect();
+                v.push((tr("None"), false, Rc::new(move |c: &mut Config| c.bar.order.retain(|x| *x != s))));
+                l.pick(tr("Space"), &sub, &v);
+            }
+            let last = cfg.bar.order.last().copied().unwrap_or(Island::Apps);
+            if cfg.bar.clone().add_space(last) {
+                l.button(
+                    tr("New space"),
+                    "",
+                    tr("Add"),
+                    Act::Set(Rc::new(move |c| {
+                        c.bar.add_space(last);
+                    })),
+                );
+            }
+            l.section(tr("Categories of apps"));
+            l.note(tr("Right-click an app and choose its category, or drag it over the line between them. A category is there only while something in it is open."));
+            l.note(tr("To move a whole category, drag the line it begins with, or any of its apps with Shift held."));
+            for n in 0..smooth_core::config::CATEGORIES {
+                let apps: Vec<String> = cfg.bar.categories.get(n).iter().flat_map(|c| &c.apps).map(|a| st.app_name(a)).collect();
+                l.field(&format!("{} {}", tr("Category"), n + 1), &if apps.is_empty() { tr("No apps yet").to_string() } else { apps.join(", ") }, Field::Category(n as u8), tr("Name"));
+            }
             l.section(tr("Apps"));
+            l.toggle(tr("Start button"), tr("The Windows key opens Start without it too"), cfg.bar.start_button, |c| c.bar.start_button ^= true);
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
+            }
+        }
+        Page::Clock => {
+            l.section(tr("A clock apart from the bar"));
+            l.pick(
+                tr("Where"),
+                tr("There all the time, or at a touch"),
+                picks!(cfg.clock.kind, clock.kind; tr("Nowhere") => ClockKind::Off, tr("Over everything") => ClockKind::Floating, tr("At an edge") => ClockKind::Edge),
+            );
+            match cfg.clock.kind {
+                ClockKind::Off => {}
+                ClockKind::Floating => {
+                    l.note(tr("It disappears under the pointer, so it is never in the way, and clicks go to what is below."));
+                    if st.placing {
+                        l.button(tr("Place on the screen"), tr("Now drag the clock where you want it"), tr("Cancel"), Act::PlaceClock);
+                    } else {
+                        l.button(tr("Place on the screen"), tr("With Ctrl held it can be dragged at any time, and a click opens the calendar"), tr("Move it"), Act::PlaceClock);
+                    }
+                    l.toggle(tr("Day and date"), "", cfg.clock.date, |c| c.clock.date ^= true);
+                    l.toggle(tr("On every screen"), "", cfg.clock.everywhere, |c| c.clock.everywhere ^= true);
+                    l.toggle(tr("Over full-screen windows too"), tr("Such as videos; it always makes way for games"), cfg.clock.over_full, |c| c.clock.over_full ^= true);
+                }
+                ClockKind::Edge => {
+                    l.note(tr("Touch the edge with the pointer and it comes out with the day and the date. A click on it opens the calendar."));
+                    let side = cfg.clock.side(cfg.bar.edge);
+                    let free = [(tr("Top"), Edge::Top), (tr("Left"), Edge::Left), (tr("Right"), Edge::Right), (tr("Bottom"), Edge::Bottom)].into_iter().filter(|e| e.1 != cfg.bar.edge);
+                    let v: Vec<Pick> = free.map(|(name, e)| (name, side == e, Rc::new(move |c: &mut Config| c.clock.edge = e) as Change)).collect();
+                    l.pick(tr("Edge"), tr("The one with the bar is taken"), &v);
+                    l.note(tr("Right-click the clock to come back here."));
+                }
+            }
+            if cfg.clock.kind != ClockKind::Off {
+                l.pick(tr("Size"), "", picks!(cfg.clock.size, clock.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             }
         }
         Page::Home => {
@@ -270,6 +346,10 @@ fn rows(l: &mut List, p: Page) {
             );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
+            l.toggle(tr("Tiles over the whole screen"), tr("In groups, as Windows 10 had them. Drag to arrange, right click for the size"), cfg.tiles.on, |c| c.tiles.on ^= true);
+            if cfg.tiles.on && st.start11 {
+                l.button(tr("Groups from Start11"), tr("Replaces the tiles that are there now"), tr("Take over"), Act::TakeStart11);
+            }
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.section(tr("Good to know"));
@@ -309,6 +389,7 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            l.toggle("Win+Space", tr("Shows the languages of the keyboard; Alt+Space does the same"), cfg.general.lang_keys, |c| c.general.lang_keys ^= true);
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),
@@ -318,6 +399,7 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
                 ("Alt + Tab", tr("Switch windows")),
+                ("Win + Space", tr("Language")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
             ] {
@@ -342,9 +424,9 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             if st.claude_ready {
-                l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
+                l.row("Claude Code", tr("Connected: Smooth asks it every half an hour"), 0.0);
             } else {
-                l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
+                l.button("Claude Code", tr("Asks it for your limits, never your account"), tr("Connect"), Act::ClaudeSetup);
             }
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {

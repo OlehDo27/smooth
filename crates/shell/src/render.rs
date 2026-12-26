@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, ClockKind, Config, Edge, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -40,6 +40,25 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
+        if let Some(e) = val("edge") {
+            st.cfg.bar.edge = Edge::ALL.iter().copied().find(|x| format!("{x:?}").to_lowercase() == e).unwrap_or_default();
+        }
+        // `spaces=memory:200,pill:0`
+        for (after, w) in val("spaces").into_iter().flat_map(|s| s.split(',')).filter_map(|s| s.split_once(':')) {
+            let Some(i) = Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == after) else { continue };
+            if st.cfg.bar.add_space(i) {
+                let at = st.cfg.bar.order.iter().position(|o| *o == i).unwrap_or(0) + 1;
+                let new = st.cfg.bar.order[at];
+                st.cfg.bar.set_space(new, w.parse().unwrap_or(0));
+            }
+        }
+        // `categories=02,46`: which of the made-up apps are in the first category, in the second…
+        for (b, apps) in val("categories").into_iter().flat_map(|s| s.split(',')).enumerate() {
+            for id in apps.chars().filter_map(|c| Some(st.tasks.get(c.to_digit(10)? as usize)?.id.clone())) {
+                st.cfg.bar.put(&id, Some(b));
+            }
+        }
+        st.cfg.bar.start_button = !has("nostart");
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
             let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && *a != "pl" && !a.contains('=')).collect();
@@ -94,6 +113,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        // With the real apps and tiles of this computer.
+        "tiles" | "tiles-all" | "tiles-search" => {
+            st.apps = os::apps::installed();
+            let games = os::apps::steam();
+            st.apps.extend(games.into_iter().filter(|g| !st.apps.iter().any(|a| a.name == g.name)).collect::<Vec<_>>());
+            st.cfg.tiles.on = true;
+            st.cfg.tiles.groups = os::start11::groups();
+            st.every = name == "tiles-all";
+            if name == "tiles-search" {
+                st.drafts.insert(Field::Search, TextBox::new("ble"));
+                st.field = Some(Field::Search);
+                st.results = crate::search::results(st, "ble");
+            }
+            What::Tiles
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -142,6 +176,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "switcher" => What::Switcher,
+        "languages" => {
+            st.languages = [0x04190419, 0x04090409, 0xf0a80422].map(os::lang::describe).to_vec();
+            What::Languages
+        }
         "windows" => What::Windows("Notes".into()),
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
@@ -150,7 +188,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "clock" | "clock-edge" => {
+            st.cfg.clock.kind = if name == "clock" { ClockKind::Floating } else { ClockKind::Edge };
+            What::Clock
+        }
+        "calendar" => What::Calendar,
+        "placing" => {
+            (st.cfg.clock.kind, st.placing) = (ClockKind::Floating, true);
+            What::Settings(Page::Clock)
+        }
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-category" => What::Menu(Menu::Category("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -397,7 +445,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let up = st.cfg.bar.edge.upright();
     let (w, h) = match list.first() {
+        None if up => (220.0, 1080.0),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
@@ -414,9 +464,11 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
-                    let r = r.offset(0.0, h - ctx.h);
+                    let r = if up { r.offset(if st.cfg.bar.edge == Edge::Right { w - ctx.w } else { 0.0 }, 0.0) } else { r.offset(0.0, h - ctx.h) };
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    if i.space().is_none() {
+                        glass(p, st, r, views::radius(&what, r.w.min(r.h)));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }

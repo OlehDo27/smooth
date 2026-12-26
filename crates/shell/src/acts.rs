@@ -72,6 +72,34 @@ impl App {
                 v.retain(|p| *p != id);
                 self.set(|c| c.bar.pins = Some(v));
             }
+            Act::StartPin(id, on) if self.st.cfg.tiles.on => self.set(|c| if on { c.tiles.pin(&id) } else { c.tiles.unpin(&id) }),
+            Act::Every(on) => {
+                self.st.every = on;
+                self.show_focus(None);
+                self.dirty |= topic::VIEW;
+            }
+            Act::Rename(g) => {
+                let Some(name) = self.st.cfg.tiles.groups.get(g).map(|g| g.name.clone()) else { return };
+                self.set_field(None);
+                self.show_focus(None);
+                let mut t = TextBox::new(&name);
+                t.select_all();
+                self.st.drafts.insert(Field::Group, t);
+                self.st.renaming = Some(g);
+                self.set_field(Some(Field::Group));
+                self.dirty |= topic::VIEW;
+            }
+            Act::PlaceClock => {
+                self.st.placing ^= true;
+                self.dirty |= topic::CLOCK | topic::VIEW;
+                self.watch_clocks();
+            }
+            Act::TakeStart11 => {
+                let groups = smooth_platform::start11::groups();
+                if !groups.is_empty() {
+                    self.set(|c| c.tiles.groups = groups);
+                }
+            }
             Act::StartPin(id, on) => {
                 let mut v = crate::views::start::pinned(&self.st);
                 v.retain(|p| *p != id);
@@ -365,10 +393,11 @@ impl App {
             }
             Act::ClaudeSetup => {
                 match crate::install::claude_setup() {
-                    Ok(()) => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
+                    Ok(()) => self.say("Claude Code", tr("Connected. The limits appear in a moment.")),
                     Err(e) => self.say(tr("That did not work"), &e),
                 }
                 self.st.claude_ready = crate::install::claude_ready();
+                self.after(Tick::Limits, 0);
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
@@ -450,7 +479,7 @@ impl App {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
-        if self.panel() == Some(&What::Start) {
+        if matches!(self.panel(), Some(What::Start | What::Tiles)) {
             self.close(true);
         }
     }
@@ -575,7 +604,9 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Category(_) => self.set_field(None),
+            // The keyboard is for the search again.
+            Field::Group => self.set_field(Some(Field::Search)),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -585,6 +616,21 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Category(n) => {
+                if self.st.cfg.bar.categories.get(n as usize).map_or("", |c| &c.name) != t {
+                    self.set(|c| c.bar.category_mut(n as usize).name = t)
+                }
+            }
+            Field::Group => {
+                if let Some(g) = self.st.renaming.take() {
+                    self.set(|c| {
+                        if let Some(g) = c.tiles.groups.get_mut(g) {
+                            g.name = t;
+                        }
+                    });
+                }
+                self.dirty |= topic::VIEW;
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

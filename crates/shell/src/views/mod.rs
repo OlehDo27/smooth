@@ -1,12 +1,15 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod clock;
 pub mod home;
+pub mod lang;
 pub mod menu;
 pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+pub mod tiles;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -49,7 +52,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
-        What::Start => tr("Start").into(),
+        What::Start | What::Tiles => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -61,6 +64,9 @@ pub fn title(st: &State, w: &What) -> String {
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
         What::Switcher => tr("Switch windows").into(),
+        What::Languages => tr("Language").into(),
+        What::Clock => tr("Clock").into(),
+        What::Calendar => tr("Calendar").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
@@ -81,9 +87,12 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
-        What::Widget(_) => VIEW,
+        // A space.
+        What::Island(_) | What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
-        What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Clock => CLOCK,
+        What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
+        What::Start | What::Tiles => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -92,7 +101,7 @@ pub fn topics(w: &What) -> u32 {
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
         What::Windows(_) | What::Carried(_) => APPS | ICONS,
-        What::Menu(_) => VIEW,
+        What::Menu(_) | What::Languages => VIEW,
         What::Tip(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
@@ -143,6 +152,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Tiles => (format!("tiles{}{}", st.draft(Field::Search).trim().is_empty(), st.every), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
@@ -156,11 +166,15 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
         What::Start => start::size(st, ctx),
+        What::Tiles => tiles::size(ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
+        What::Languages => lang::size(st, sh),
+        What::Clock => clock::size(st, sh),
+        What::Calendar => home::calendar_size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
@@ -184,9 +198,11 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
         What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
+        What::Menu(_) | What::Clock => 18.0,
+        What::Languages => 22.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
+        What::Tiles => 0.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
     }
@@ -197,11 +213,15 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
         What::Start => start::draw(ui),
+        What::Tiles => tiles::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
+        What::Languages => lang::draw(ui),
+        What::Clock => clock::draw(ui),
+        What::Calendar => home::draw_calendar(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
@@ -223,6 +243,7 @@ pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
         What::Start => start::body(ui),
+        What::Tiles => tiles::body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),

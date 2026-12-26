@@ -21,8 +21,8 @@ fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
-fn weeks(st: &State) -> usize {
-    if !st.month {
+fn weeks(st: &State, whole: bool) -> usize {
+    if !whole {
         return 1;
     }
     let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
@@ -38,6 +38,28 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+fn calendar_height(st: &State, whole: bool) -> f32 {
+    34.0 + 22.0 + weeks(st, whole) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0
+}
+
+/// The calendar alone, always a whole month, for the clock that is apart from the bar.
+pub fn calendar_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    (W, (PAD + 50.0 + 10.0 + calendar_height(st, true) + PAD - 4.0).min(ctx.h - 24.0))
+}
+pub fn draw_calendar(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut head = a.cut_top(50.0);
+    a.cut_top(10.0);
+    ui.icon_button(head.cut_right(36.0).center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Clock)));
+    head.cut_right(8.0);
+    let time = st.clock(minutes(st.now));
+    let w = ui.p.measure(&time, 34.0, 600) + 6.0;
+    ui.text(&time, head.cut_left(w), 34.0, 600, c.text);
+    ui.right(&capital(&long_date(st.today())), head, 13.0, 400, c.dim);
+    calendar(ui, a, true, false);
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
@@ -51,7 +73,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += calendar_height(st, st.month) + PAD - 4.0;
     }
     (W, y.min(ctx.h - 24.0))
 }
@@ -124,7 +146,7 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if h.calendar {
-        calendar(ui, a);
+        calendar(ui, a, st.month, true);
     }
 }
 
@@ -312,12 +334,12 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect) {
+fn calendar(ui: &mut Ui, mut a: Rect, whole: bool, folds: bool) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
-    let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
+    let step = |n: i64| Act::Day(if whole { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
     if st.day != today {
@@ -326,16 +348,18 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let title = format!("{} {}", month(st.day.m), st.day.y);
     let w = ui.p.measure(&title, 14.0, 600) + 34.0;
     let mut t = head.cut_left(w);
-    ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
-    ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
+    if folds {
+        ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
+        ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
+    }
     ui.text(&title, t, 14.0, 600, c.text);
 
-    let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
+    let first = if whole { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
     }
-    for week in 0..weeks(st) {
+    for week in 0..weeks(st, whole) {
         for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
@@ -347,7 +371,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             }
             let col = if on {
                 c.on_accent
-            } else if st.month && d.m != st.day.m {
+            } else if whole && d.m != st.day.m {
                 c.faint
             } else {
                 c.text

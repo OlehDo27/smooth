@@ -37,6 +37,7 @@ pub mod g {
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
+    pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';
@@ -70,6 +71,11 @@ pub mod g {
     pub const SPEED: char = '\u{EC4A}';
     pub const CODE: char = '\u{E943}';
     pub const HOME: char = '\u{E80F}';
+    pub const TILES: char = '\u{E80A}';
+    pub const PANEL: char = '\u{E9E9}';
+    pub const MINE: char = '\u{EC25}';
+    pub const MUSIC: char = '\u{E8D6}';
+    pub const RUN: char = '\u{E756}';
     pub const HIDE: char = '\u{ED1A}';
     pub const WINDOW: char = '\u{E8A7}';
     pub const FOCUS: char = '\u{F272}';

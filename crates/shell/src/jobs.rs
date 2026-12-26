@@ -353,6 +353,74 @@ pub fn github(link: &Link, user: &str) {
 pub fn claude_file() -> PathBuf {
     data_dir().join("claude.json")
 }
+/// And where its answers to our own question are kept.
+fn claude_answer() -> PathBuf {
+    data_dir().join("claude-usage.txt")
+}
+fn claude_said() -> Option<Plan> {
+    let f = claude_answer();
+    let utc = |local: i64| local - (to_local(local) - local);
+    usage::claude_says(&std::fs::read_to_string(&f).ok()?, age(&f)?, os::util::local_now(), utc)
+}
+/// Ask Claude Code how much of the limits is used, unless that is known since `every` seconds. The app
+/// on the desktop has no status line, so nothing would come from there. The answer costs nothing, but
+/// takes some seconds of the processor. True when there is something new.
+fn ask_claude(every: i64) -> bool {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
+    static TRIED: Mutex<Option<Instant>> = Mutex::new(None);
+    /// It took the question for something to think about, which does cost.
+    static NEVER: AtomicBool = AtomicBool::new(false);
+    let known = [claude_file(), claude_answer()].iter().filter_map(|f| age(f)).max().unwrap_or(0);
+    if NEVER.load(SeqCst) || os::util::now() - known < every || !crate::install::claude_ready() {
+        return false;
+    }
+    {
+        let mut tried = TRIED.lock().unwrap();
+        if tried.is_some_and(|t| (t.elapsed().as_secs() as i64) < every) {
+            return false;
+        }
+        *tried = Some(Instant::now());
+    }
+    let Some(exe) = claude_exe() else { return false };
+    let mut c = Command::new(exe);
+    // Nothing of the user's own setup is needed for this: no hooks, no servers, no trace in the history.
+    c.args(["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""]);
+    c.current_dir(data_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0 | BELOW_NORMAL_PRIORITY_CLASS.0);
+    let Ok(mut p) = c.spawn() else { return false };
+    let out = p.stdout.take().map(|mut o| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = o.read_to_string(&mut s);
+            s
+        })
+    });
+    let start = Instant::now();
+    while matches!(p.try_wait(), Ok(None)) {
+        if start.elapsed() > Duration::from_secs(60) {
+            let _ = p.kill();
+            let _ = p.wait();
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let text = out.and_then(|t| t.join().ok()).unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    if v.get("num_turns").and_then(|n| n.as_u64()).is_some_and(|n| n > 0) {
+        NEVER.store(true, SeqCst);
+        return false;
+    }
+    // Only the limits; the rest of the answer is about the user's work.
+    let lines: Vec<_> = v.get("result").and_then(|r| r.as_str()).unwrap_or("").lines().filter(|l| l.starts_with("Current ")).collect();
+    !lines.is_empty() && smooth_core::store::write_atomic(&claude_answer(), lines.join("\n").as_bytes()).is_ok()
+}
+fn claude_exe() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("USERPROFILE")?).join(r".local\bin");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::iter::once(home).chain(std::env::split_paths(&path)).flat_map(|d| [d.join("claude.exe"), d.join("claude.cmd")]).find(|p| p.is_file())
+}
 fn age(p: &std::path::Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
 }
@@ -379,12 +447,13 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
-/// Reads the limits the tools left on this computer, and whatever else the settings name.
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
+/// Reads the limits the tools left on this computer, and whatever else the settings name. `ask`: after how
+/// many seconds what Claude Code said is too old.
+pub fn limits(link: &Link, cfg: &smooth_core::config::Ai, ask: Option<i64>) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
         let f = claude_file();
-        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().chain(claude_said()).collect();
         if cfg.codex {
             all.extend(codex());
         }
@@ -414,6 +483,9 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
         });
         link.send(Msg::Limits(all, found));
+        if ask.is_some_and(ask_claude) {
+            limits(&link, &cfg, None);
+        }
     });
 }
 /// A page, asked for at most every five minutes.

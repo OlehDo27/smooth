@@ -195,6 +195,17 @@ pub fn from_hicon(icon: HICON) -> Option<Pixels> {
         Some(p)
     }
 }
+/// Whether this is a small icon (up to 48 px) in the middle of a big empty frame.
+pub fn framed(p: &Pixels) -> bool {
+    let n = p.w as usize;
+    if p.w != p.h || n < 64 {
+        return false;
+    }
+    let on = |x: usize, y: usize| p.bgra[(y * n + x) * 4 + 3] > 0;
+    let gap = (n - 48) / 2;
+    let edge = (n / 4..n - n / 4).all(|i| on(i, 0) || on(i, 1)) && (n / 4..n - n / 4).all(|i| on(0, i) || on(1, i));
+    edge && (4..n - 4).all(|y| (4..n - 4).all(|x| (gap..n - gap).contains(&x) && (gap..n - gap).contains(&y) || !on(x, y)))
+}
 /// Trim transparent margins, so icons from different sources end up the same size.
 pub fn trim(p: Pixels) -> Pixels {
     let (w, h) = (p.w as usize, p.h as usize);
@@ -233,6 +244,15 @@ pub fn trim(p: Pixels) -> Pixels {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_frame_around_a_small_icon_is_seen() {
+        let make = |f: &dyn Fn(usize, usize) -> bool| Pixels { w: 96, h: 96, bgra: (0..96 * 96).flat_map(|i| [if f(i % 96, i / 96) { 255 } else { 0 }; 4]).collect() };
+        let edge = |x: usize, y: usize| x == 0 || y == 0 || x == 95 || y == 95;
+        let middle = |x: usize, y: usize| (24..72).contains(&x) && (24..72).contains(&y);
+        assert!(framed(&make(&|x, y| edge(x, y) || middle(x, y))));
+        assert!(!framed(&make(&|x, y| middle(x, y))));
+        assert!(!framed(&make(&|_, _| true)));
+    }
     #[test]
     fn trimming_keeps_the_drawing() {
         let mut p = Pixels { w: 32, h: 32, bgra: vec![0; 32 * 32 * 4] };

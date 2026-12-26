@@ -293,6 +293,11 @@ pub fn raise(h: isize) {
         let _ = SetWindowPos(hwnd(h), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 }
+pub fn move_to(h: isize, x: i32, y: i32) {
+    unsafe {
+        let _ = SetWindowPos(hwnd(h), None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+}
 pub fn destroy(h: isize) {
     unsafe {
         let _ = DestroyWindow(hwnd(h));

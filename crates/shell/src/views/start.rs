@@ -47,14 +47,22 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
-pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
+/// The field and what is below it, on an area of `size`.
+pub fn search(ui: &mut Ui, area: Rect) -> Rect {
+    let mut a = area.inset(PAD, PAD);
     let top = a.cut_top(48.0);
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
+    if searching(ui.st) {
+        results(ui, a);
+    }
+    a
+}
+pub fn draw(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = search(ui, ui.p.area());
     if searching(st) {
-        return results(ui, a);
+        return;
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);

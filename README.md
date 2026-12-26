@@ -14,10 +14,15 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
 activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
-previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
+previews that can be dragged to where the window should go, a program that wants you turns amber. Apps can be put into
+categories, up to four with names you choose, with a line between them: right-click an app, or drag it over the line. A
+category is there only while something in it is open; drag the line it begins with to move all of it. It appears on every
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
 sides.
+
+**A clock apart from the bar**, if you want one: a small piece of glass over everything that disappears when the pointer comes
+to it, or one that comes out with the day and the date when you touch another edge of the screen. A click opens the calendar.
 
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
@@ -68,6 +73,7 @@ and values for screen readers, and no movement when Windows is told to show no a
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
+| <kbd>Win</kbd>+<kbd>Space</kbd>, <kbd>Alt</kbd>+<kbd>Space</kbd> | the languages of the keyboard; with <kbd>Shift</kbd> backwards |
 | middle click on an app | new window |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon ends its program |
@@ -140,7 +146,8 @@ else talks to the network only once you switch it on:
 
 Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
 a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
-status line of Claude Code, which you can connect in the settings; Smooth never signs in anywhere for them. The pictures of
+status line of Claude Code, which you can connect in the settings. Once connected, Smooth also runs `claude -p /usage` now and then,
+because the desktop app has no status line; Claude Code itself answers. Smooth never signs in anywhere for them. The pictures of
 people in notifications come from the list of notifications Windows keeps.
 
 ## Limits from anywhere

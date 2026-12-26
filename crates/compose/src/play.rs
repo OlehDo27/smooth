@@ -58,11 +58,28 @@ impl Carrier {
         scale(&self.visual, None, to.scale, on, after)?;
         fade(&self.visual, None, 0.0, time, after)
     }
+    /// Go straight over the edge and disappear only there.
+    pub fn drop_to(&self, to: Away, time: Duration) -> Result<()> {
+        if time.is_zero() {
+            return self.stow();
+        }
+        const LAST: Duration = Duration::from_millis(40);
+        self.gone.set(Some(Instant::now() + time + LAST));
+        let c = self.visual.Compositor()?;
+        let ease = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.45, Y: 0.0 }, Vector2 { X: 0.75, Y: 0.6 })?;
+        for (name, way) in [(h!("Offset.X"), to.x), (h!("Offset.Y"), to.y)] {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrameWithEasingFunction(1.0, way, &ease)?;
+            a.SetDuration(span(time))?;
+            self.visual.StartAnimation(name, &a)?;
+        }
+        fade(&self.visual, None, 0.0, LAST, time)
+    }
 }
 
-/// Leave the ground and land again, `up` pixels high, squashed a little on both occasions.
-/// The centre point of the visual is where it stands.
-pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
+/// Leave the ground and land again, so many pixels away, squashed a little on both occasions: straight
+/// up, down or to a side. The centre point of the visual is where it stands.
+pub fn hop(v: &Visual, to: (f32, f32), time: Duration) -> Result<()> {
     if time.is_zero() {
         return Ok(());
     }
@@ -77,19 +94,21 @@ pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
         a.SetDuration(span(time))?;
         v.StartAnimation(name, &a)
     };
-    move_through(h!("Offset.Y"), &[(0.08, 0.0, &fall), (0.36, -up, &rise), (0.64, 0.0, &fall), (0.80, -up * 0.16, &rise), (1.0, 0.0, &fall)])?;
-    move_through(h!("Scale.X"), &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
-    move_through(h!("Scale.Y"), &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
+    let (offset, across, along, far) = if to.0 != 0.0 { (h!("Offset.X"), h!("Scale.Y"), h!("Scale.X"), to.0) } else { (h!("Offset.Y"), h!("Scale.X"), h!("Scale.Y"), to.1) };
+    move_through(offset, &[(0.08, 0.0, &fall), (0.36, far, &rise), (0.64, 0.0, &fall), (0.80, far * 0.16, &rise), (1.0, 0.0, &fall)])?;
+    move_through(across, &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
+    move_through(along, &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
 }
-/// Sink by about `down` pixels and come back up: what it stands for went away.
-pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
+/// Sink by about so many pixels and come back up: what it stands for went away.
+pub fn dip(v: &Visual, to: (f32, f32), on: Option<Spring>) -> Result<()> {
     let Some(s) = on else { return Ok(()) };
     let a = v.Compositor()?.CreateSpringScalarAnimation()?;
     a.SetDampingRatio(s.zeta)?;
     a.SetPeriod(span(s.period()))?;
     a.SetFinalValue(&single(0.0)?)?;
-    a.SetInitialVelocity(down * s.omega * 1.7)?;
-    v.StartAnimation(h!("Offset.Y"), &a)?;
+    let (offset, far) = if to.0 != 0.0 { (h!("Offset.X"), to.0) } else { (h!("Offset.Y"), to.1) };
+    a.SetInitialVelocity(far * s.omega * 1.7)?;
+    v.StartAnimation(offset, &a)?;
     scale(v, None, 1.0, on, Duration::ZERO)
 }
 

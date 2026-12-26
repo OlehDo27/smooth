@@ -2,6 +2,7 @@
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
+use smooth_core::icons;
 use smooth_core::removal::{self, Entries, Entry, Remove};
 use smooth_core::tasks::Shortcut;
 use std::path::{Path, PathBuf};
@@ -38,6 +39,8 @@ const fn package(pid: u32) -> PROPERTYKEY {
     PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid }
 }
 const PACKAGE_PLACE: PROPERTYKEY = package(15);
+/// The small logo of a packaged app, as its manifest names it: `Assets\Logo.png`.
+const PACKAGE_LOGO: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x86D40B4D_9069_443C_819A_2A54090DCCEC), pid: 2 };
 const PACKAGE_NAME: PROPERTYKEY = package(21);
 
 /// Shortcuts that hand something to a common program, such as a prepared command prompt, must
@@ -224,17 +227,33 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
     }
+    let it = item(id).ok()?;
+    let get = |px| it.cast().ok().and_then(|i| unplated(&i, px)).or_else(|| drawn(&it, px)).or_else(|| asked(&it, px));
+    let p = get(px)?;
+    // Windows puts a small icon asked for in a big size in the middle of an empty frame.
+    let small = if image::framed(&p) { get(48) } else { None };
+    Some(image::trim(small.unwrap_or(p)))
+}
+/// The icon the way the shell gives it to anybody.
+fn asked(it: &IShellItem, px: i32) -> Option<Pixels> {
     unsafe {
-        let it = item(id).ok()?;
-        if let Some(p) = drawn(&it, px) {
-            return Some(image::trim(p));
-        }
         let f: IShellItemImageFactory = it.cast().ok()?;
         let b = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY).ok()?;
         let p = image::from_hbitmap(b);
         let _ = DeleteObject(b.into());
-        p.map(image::trim)
+        p
     }
+}
+/// The logo of a packaged app without the plate in the accent colour that the shell puts behind it.
+fn unplated(it: &IShellItem2, px: i32) -> Option<Pixels> {
+    let (place, logo) = (prop(it, &PACKAGE_PLACE), prop(it, &PACKAGE_LOGO));
+    if place.is_empty() || logo.is_empty() {
+        return None;
+    }
+    let logo = Path::new(&place).join(logo);
+    let files = std::fs::read_dir(logo.parent()?).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    let best = icons::unplated(&logo.file_stem()?.to_string_lossy(), files, px.max(1) as u32)?;
+    image::load(&logo.with_file_name(best).to_string_lossy(), px.max(1) as u32).ok()
 }
 /// The icon straight from the file it is in. The usual way leaves every icon it has touched in a
 /// list of the shell's, at 256×256 and for as long as the process lives: 48 MB for all apps here.

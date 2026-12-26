@@ -20,6 +20,10 @@ pub enum Key {
     Search,
     /// Win+V: what was copied.
     Clips,
+    /// Win+Space or Alt+Space: the next language to write in; true goes backwards.
+    Lang(bool),
+    /// Win or Alt released: write in the chosen one.
+    LangDone,
     /// Alt+Tab pressed; true goes backwards.
     Switch(bool),
     /// Alt released: go to the chosen window.
@@ -35,6 +39,7 @@ pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+pub static LANG: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -58,13 +63,15 @@ struct Machine {
     alt: bool,
     shift: bool,
     alt_kept: bool,
+    /// A language is being chosen.
+    lang: bool,
     down: [bool; 256],
     /// Keys whose press never got to Windows.
     eaten: [bool; 256],
 }
 impl Default for Machine {
     fn default() -> Self {
-        Self { win: false, used: false, kept: false, alt: false, shift: false, alt_kept: false, down: [false; 256], eaten: [false; 256] }
+        Self { win: false, used: false, kept: false, alt: false, shift: false, alt_kept: false, lang: false, down: [false; 256], eaten: [false; 256] }
     }
 }
 #[derive(Debug, PartialEq, Default)]
@@ -79,6 +86,7 @@ struct On {
     alt_tab: bool,
     volume: bool,
     clips: bool,
+    lang: bool,
     switching: bool,
 }
 
@@ -102,6 +110,7 @@ impl Machine {
         self.win &= h.win;
         self.alt &= h.alt;
         self.shift &= h.shift;
+        self.lang &= self.win || self.alt;
         if !h.ctrl {
             self.down[VK_LCONTROL.0 as usize] = false;
             self.down[VK_RCONTROL.0 as usize] = false;
@@ -143,11 +152,18 @@ impl Machine {
                             out.key = Some(Key::Win);
                         }
                     }
+                    if std::mem::take(&mut self.lang) {
+                        out.key = Some(Key::LangDone);
+                    }
                 }
                 return out;
             }
             VK_LMENU | VK_RMENU | VK_MENU => {
                 if !down {
+                    let lang = !self.win && std::mem::take(&mut self.lang);
+                    if lang {
+                        out.key = Some(Key::LangDone);
+                    }
                     if on.switching {
                         out.key = Some(Key::SwitchDone);
                     }
@@ -187,6 +203,14 @@ impl Machine {
         if on.switching && self.alt {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
+        }
+        // Ctrl and Alt together are AltGr, and that with a space is a character.
+        if v == VK_SPACE && on.lang && self.win != self.alt && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
+            (self.kept, self.alt_kept) = (self.kept || self.win, self.alt_kept || self.alt);
+            let new = down && !was;
+            self.lang |= new;
+            // Alt+Shift on its own changes the language too, so Windows must see something in between.
+            return Verdict { swallow: true, mask: new && self.shift, key: new.then_some(Key::Lang(self.shift)) };
         }
         if self.win {
             if !self.alt && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
@@ -235,6 +259,10 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
+/// Is a key held that keeps the languages open?
+pub fn choosing() -> bool {
+    [VK_LWIN, VK_RWIN, VK_MENU].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
@@ -246,7 +274,9 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                // With one language there is nothing to choose.
+                let lang = k.vkCode == VK_SPACE.0 as u32 && LANG.load(Relaxed) && GetKeyboardLayoutList(None) > 1;
+                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), lang, switching: SWITCHING.load(Relaxed) };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -324,13 +354,14 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false };
+    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, lang: true, switching: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
     const LWIN: u16 = VK_LWIN.0;
     const ALT: u16 = VK_LMENU.0;
     const TAB: u16 = VK_TAB.0;
+    const SPACE: u16 = VK_SPACE.0;
 
     #[test]
     fn win_alone_opens_start_and_hides_it_from_windows() {
@@ -382,6 +413,29 @@ mod tests {
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
     }
     #[test]
+    fn languages() {
+        for held in [LWIN, VK_RWIN.0, ALT] {
+            // Also when the Windows key itself stays with Windows.
+            for on in [ALL, On { win: false, ..ALL }] {
+                let v = run(&mut Machine::default(), &on, &[(held, true), (SPACE, true), (SPACE, true), (SPACE, false), (SPACE, true), (SPACE, false), (held, false)]);
+                assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::Lang(false)) });
+                assert_eq!((v[2].key, v[2].swallow, v[3].swallow), (None, true, true), "holding the key does not repeat");
+                assert_eq!(v[4].key, Some(Key::Lang(false)));
+                assert_eq!(v[6], Verdict { swallow: false, mask: true, key: Some(Key::LangDone) });
+            }
+        }
+        // Backwards, and Windows does not take it for Alt+Shift.
+        let mut m = Machine::default();
+        let v = run(&mut m, &ALL, &[(ALT, true), (VK_LSHIFT.0, true), (SPACE, true), (SPACE, false), (VK_LSHIFT.0, false), (ALT, false)]);
+        assert_eq!(v[2], Verdict { swallow: true, mask: true, key: Some(Key::Lang(true)) });
+        assert_eq!(v[5].key, Some(Key::LangDone));
+        // The next Alt is only Alt, and a space only a space.
+        assert!(run(&mut m, &ALL, &[(ALT, true), (ALT, false), (SPACE, true), (SPACE, false)]).iter().all(|v| *v == Verdict::default()));
+        // AltGr+Space is typed.
+        let v = run(&mut Machine::default(), &ALL, &[(VK_LCONTROL.0, true), (VK_RMENU.0, true), (SPACE, true), (SPACE, false)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
     fn releases_follow_their_presses() {
         const CTRL: u16 = VK_LCONTROL.0;
         const W: u16 = 0x57;
@@ -408,8 +462,26 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false };
-        let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, lang: false, switching: false };
+        let v = run(
+            &mut Machine::default(),
+            &off,
+            &[
+                (LWIN, true),
+                (0x31, true),
+                (0x56, true),
+                (LWIN, false),
+                (LWIN, true),
+                (SPACE, true),
+                (SPACE, false),
+                (LWIN, false),
+                (ALT, true),
+                (SPACE, true),
+                (TAB, true),
+                (ALT, false),
+                (VK_VOLUME_UP.0, true),
+            ],
+        );
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }
 }

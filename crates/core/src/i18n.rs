@@ -88,6 +88,17 @@ pub fn long_date(d: crate::date::Date) -> String {
     }
 }
 
+/// `Thu, Dec 24` / `czw., 24 gru`.
+pub fn short_date(d: crate::date::Date) -> String {
+    let i = (d.m.max(1) as usize - 1) % 12;
+    let of = |all: [&str; 12]| all[i].chars().take(3).collect::<String>();
+    if polish() {
+        format!("{}, {} {}", weekday_short(d.weekday()), d.d, of(MONTHS_PL))
+    } else {
+        format!("{}, {} {}", weekday_short(d.weekday()), of(MONTHS), d.d)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

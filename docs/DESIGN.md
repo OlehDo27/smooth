@@ -168,6 +168,12 @@ reaches it), whether the pointer called it back, whether something of it is open
 
 - The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
   if the rest of the bar follows.
+- The categories of apps are parts of one island. One is there only while an app in it has a window; while its last app is being dragged
+  out it stays, so that the app can go back.
+- The clock apart from the bar (`clock.rs`) has a small pair of windows of its own, so that the large ones can be hidden while it shows.
+  A floating one gives up its region with the first movement of the pointer over it, so the click that follows already belongs to the
+  program below; then it looks where the pointer is until that has left. At an edge it keeps a thread as the hidden bar does, and gives
+  that up too while it is out. The bar and its panels stay above it.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away.
@@ -199,7 +205,7 @@ The parser accepts any bytes without panicking.
 
 ## Limits and faces
 
-Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
+Plan limits are read; only Claude Code, once connected, is asked, by running its own `/usage` every half an hour. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
 `~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
 line, and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
@@ -262,6 +268,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
+| `claude-usage.txt` | the last ones it answered with when asked |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.

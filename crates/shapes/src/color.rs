@@ -122,6 +122,8 @@ pub struct Palette {
     pub dim: Color,
     pub faint: Color,
     pub card: Color,
+    /// A tile of Start, right on the glass.
+    pub tile: Color,
     /// Buttons and the empty part of sliders, rings and switches.
     pub track: Color,
     /// What fields and pickers sit in, and what lies on top there: the chosen item.
@@ -156,6 +158,7 @@ impl Palette {
                 dim: Color::WHITE.alpha(0.66),
                 faint: Color::WHITE.alpha(0.42),
                 card: Color::WHITE.alpha(0.065),
+                tile: Color::WHITE.alpha(0.075),
                 track: Color::WHITE.alpha(0.12),
                 well: Color::WHITE.alpha(0.065),
                 raised: Color::WHITE.alpha(0.17),
@@ -184,6 +187,7 @@ impl Palette {
                 dim: Color::BLACK.alpha(0.62),
                 faint: Color::BLACK.alpha(0.44),
                 card: Color::WHITE.alpha(0.46),
+                tile: Color::WHITE.alpha(0.52),
                 track: Color::BLACK.alpha(0.08),
                 well: Color::BLACK.alpha(0.055),
                 raised: Color::WHITE.alpha(0.88),

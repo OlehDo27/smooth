@@ -35,10 +35,16 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Smooth`, or `SMOOTH_HOME` for tests and portable use.
+/// A folder with settings somebody chose: `SMOOTH_HOME`, or `data` next to the program, so that a copy
+/// carried around in a folder finds it also when Windows starts it.
+pub fn chosen_dir() -> Option<PathBuf> {
+    let beside = || Some(std::env::current_exe().ok()?.with_file_name("data")).filter(|d| d.join("config.toml").exists());
+    std::env::var_os("SMOOTH_HOME").map(PathBuf::from).or_else(beside)
+}
+/// That one, or `%LOCALAPPDATA%\Smooth`.
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("SMOOTH_HOME") {
-        return p.into();
+    if let Some(p) = chosen_dir() {
+        return p;
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join(smooth_core::APP)
@@ -214,6 +220,10 @@ pub fn cursor() -> (i32, i32) {
 /// Whether a key was pressed since this was last asked, whoever has the keyboard.
 pub fn pressed(k: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(k.0 as i32) != 0 }
+}
+/// Whether a key is held right now, whoever has the keyboard.
+pub fn down(k: VIRTUAL_KEY) -> bool {
+    unsafe { GetAsyncKeyState(k.0 as i32) < 0 }
 }
 pub fn monitor_at(x: i32, y: i32) -> isize {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }

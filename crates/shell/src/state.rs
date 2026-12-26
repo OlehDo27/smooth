@@ -11,6 +11,7 @@ use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
+use smooth_core::tiles::Tiles;
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -26,6 +27,8 @@ pub enum What {
     Island(Island),
     Home,
     Start,
+    /// Start over the whole screen.
+    Tiles,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -34,6 +37,11 @@ pub enum What {
     /// A new version, and what is new in it.
     Update,
     Switcher,
+    /// The languages of the keyboard.
+    Languages,
+    /// The clock that is apart from the bar, and what a click on it opens.
+    Clock,
+    Calendar,
     Quick(Quick),
     Widget(Island),
     Weather,
@@ -59,12 +67,22 @@ pub enum Quick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
+    /// In which category of the bar the app is.
+    Category(String),
+    /// A category itself, clicked at the line it begins with; `None` for the apps without one.
+    Line(Option<usize>),
     StartApp(String),
+    /// One of a group in Start, both by number.
+    Tile(usize, usize),
+    Group(usize),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
-    Bar,
+    /// Which island was clicked.
+    Bar(Island),
     Power,
+    /// The button that opens Start; it stands for the apps next to it.
+    Start,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(u32),
@@ -75,6 +93,7 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Clock,
     Home,
     Search,
     Alerts,
@@ -85,7 +104,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Clock, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +132,10 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The name of a group in Start.
+    Group,
+    /// The name of a category of apps on the bar.
+    Category(u8),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -151,6 +174,14 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    /// All apps in Start instead of the tiles.
+    Every(bool),
+    /// Give a group in Start another name.
+    Rename(usize),
+    /// Take over the groups Start11 has.
+    TakeStart11,
+    /// The clock stays under the pointer until it was put somewhere.
+    PlaceClock,
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -305,6 +336,15 @@ pub struct Code {
     pub until: Instant,
 }
 
+/// Tiles while one of them, or a group, is on the pointer.
+#[derive(Clone, Debug)]
+pub struct Moving {
+    pub tiles: Tiles,
+    pub group: usize,
+    /// `None`: all of the group.
+    pub tile: Option<usize>,
+}
+
 /// A screenshot the pill has on offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
@@ -403,6 +443,16 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    /// Start shows all apps, not the tiles.
+    pub every: bool,
+    pub moving: Option<Moving>,
+    /// The group whose name is being written.
+    pub renaming: Option<usize>,
+    /// An app is being dragged out of this category, which stays there meanwhile even if nothing is left in it,
+    /// and so does the place for apps without one.
+    pub left: Option<Option<usize>>,
+    /// The clock apart from the bar waits to be put somewhere.
+    pub placing: bool,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -411,9 +461,14 @@ pub struct State {
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
+    /// The languages of the keyboard, and which of them is chosen.
+    pub languages: Vec<os::lang::Language>,
+    pub language: usize,
     pub monitor: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// Start11 has groups that could be taken over.
+    pub start11: bool,
 }
 
 impl State {
@@ -482,15 +537,43 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            every: false,
+            moving: None,
+            renaming: None,
+            left: None,
+            placing: false,
             clips: vec![],
             sort: Sort::All,
             selected: 0,
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
+            languages: vec![],
+            language: 0,
             monitor: 0,
             claude_ready: false,
             autostart: false,
+            start11: false,
+        }
+    }
+    /// The apps as they stand on the bar, in their categories. One is there only while something in it is open.
+    pub fn sections(&self) -> Vec<(Option<usize>, Vec<&Task>)> {
+        let own = |c: Option<usize>| self.tasks.iter().filter(|t| self.cfg.bar.category_of(&t.id) == c).collect::<Vec<_>>();
+        // Whatever is dragged can always be put back, or out of every category.
+        let there = |s: &(Option<usize>, Vec<&Task>)| self.left.is_some_and(|l| l == s.0 || s.0.is_none()) || s.1.iter().any(|t| s.0.is_none() || !t.windows.is_empty());
+        self.cfg.bar.row().map(|c| (c, own(c))).filter(there).collect()
+    }
+    /// The same without the categories.
+    pub fn in_a_row(&self) -> Vec<&Task> {
+        self.sections().into_iter().flat_map(|s| s.1).collect()
+    }
+    /// What a category is called.
+    pub fn category_name(&self, c: usize) -> String {
+        let name = self.cfg.bar.categories.get(c).map_or("", |c| c.name.trim());
+        if name.is_empty() {
+            format!("{} {}", smooth_core::i18n::tr("Category"), c + 1)
+        } else {
+            name.into()
         }
     }
     pub fn today(&self) -> Date {
@@ -542,6 +625,28 @@ impl State {
     }
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
+    }
+    /// What the Windows key opens.
+    pub fn start(&self) -> What {
+        if self.cfg.tiles.on {
+            What::Tiles
+        } else {
+            What::Start
+        }
+    }
+    pub fn tiles(&self) -> &Tiles {
+        self.moving.as_ref().map_or(&self.cfg.tiles, |m| &m.tiles)
+    }
+    pub fn on_start(&self, id: &str) -> bool {
+        if self.cfg.tiles.on {
+            self.cfg.tiles.has(id)
+        } else {
+            crate::views::start::pinned(self).iter().any(|p| p == id)
+        }
+    }
+    /// Under what the picture of a tile is kept.
+    pub fn tile_icon(&self, id: &str) -> String {
+        format!("{}{}", crate::icons::TILE, self.cfg.bar.icons.get(id).map_or(id, |s| s.as_str()))
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)

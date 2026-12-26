@@ -158,6 +158,54 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
+/// What Claude Code answers to `/usage`, a limit on each line that matters:
+/// `Current week (all models): 4% used · day 1 of 7 · resets Jan 1, 2027, 2pm (Europe/Moscow)`.
+/// The times are those of this computer; `utc` makes moments of them.
+pub fn claude_says(text: &str, seen: i64, local_now: i64, utc: impl Fn(i64) -> i64) -> Option<Plan> {
+    let window = |l: &str| {
+        let (what, rest) = l.trim().strip_prefix("Current ")?.split_once(':')?;
+        let used = rest.split_once('%')?.0.trim().parse::<f32>().ok().filter(|u| u.is_finite())?.clamp(0.0, 100.0);
+        let length = match what.split(' ').next()? {
+            "session" => 5 * 3600,
+            "week" => 7 * DAY,
+            _ => return None,
+        };
+        let label = what.split_once('(').map_or("", |w| w.1.trim_end_matches(')'));
+        let label = if label == "all models" { String::new() } else { label.to_string() };
+        let resets_at = rest.split_once("resets ").and_then(|r| written(r.1.split('(').next()?, local_now)).map_or(0, &utc);
+        Some(Window { label, used, resets_at, length })
+    };
+    let windows: Vec<_> = text.lines().filter_map(window).collect();
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+}
+/// The next `Jan 1, 2027, 2pm`, `Dec 29 at 2:59pm` or just `4pm` after `now`, all in local time.
+fn written(s: &str, now: i64) -> Option<i64> {
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    let (mut y, mut m, mut d, mut time) = (None, None, None, None);
+    for w in s.to_lowercase().split([' ', ',']) {
+        if let Some((t, pm)) = w.strip_suffix("am").map(|t| (t, 0)).or_else(|| w.strip_suffix("pm").map(|t| (t, 12))) {
+            let (h, min) = t.split_once(':').unwrap_or((t, "0"));
+            let (h, min) = (h.parse::<i64>().ok().filter(|h| (1..=12).contains(h))?, min.parse::<i64>().ok().filter(|m| (0..60).contains(m))?);
+            time = Some((h % 12 + pm) * 3600 + min * 60);
+        } else if let Ok(n) = w.parse::<i32>() {
+            *(if n > 31 { &mut y } else { &mut d }) = Some(n);
+        } else if let Some(i) = MONTHS.iter().position(|x| w.starts_with(x)) {
+            m = Some(i + 1);
+        }
+    }
+    let (today, time) = (Date::of(now), time?);
+    let (Some(m), Some(d)) = (m, d) else {
+        let t = today.days() * DAY + time;
+        return Some(if t < now { t + DAY } else { t });
+    };
+    let at = |y: i32| Some(Date::parse(&format!("{y:04}-{m:02}-{d:02}"))?.days() * DAY + time);
+    match y {
+        Some(y) => at(y),
+        // Without a year it is this one, or the next when that is long past.
+        None => at(today.y).filter(|t| *t > now - 30 * DAY).or_else(|| at(today.y + 1)),
+    }
+}
+
 /// The last limits recorded in a Codex session file (one JSON object per line).
 pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
     jsonl.lines().rev().filter(|l| l.contains("rate_limits")).find_map(|l| {
@@ -261,6 +309,20 @@ mod tests {
         assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
         assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
         assert_eq!(claude("nope", 0), None);
+    }
+    #[test]
+    fn hears_what_claude_says() {
+        let day = |s: &str| Date::parse(s).unwrap().days() * DAY;
+        // Three hours east of Greenwich.
+        let says = |t: &str, now| claude_says(t, 7, now, |t| t - 3 * 3600);
+        let now = day("2026-12-26") + 3 * 3600;
+        let p = says("You are using your subscription\n\nCurrent session: 12% used \u{b7} resets 2:59am (Europe/Moscow)\nCurrent week (all models): 4% used \u{b7} day 1 of 7 \u{b7} resets Jan 1, 2027, 2pm (Europe/Moscow)\nCurrent week (Fable): 2.5% used \u{b7} resets Dec 29 at 12am (Europe/Moscow)\n\nLast 24h: 87% x", now).unwrap();
+        let fable = Window { label: "Fable".into(), ..win(2.5, day("2026-12-29") - 3 * 3600, 7 * DAY) };
+        assert_eq!(p.windows, [win(12.0, day("2026-12-27") + 2 * 3600 + 59 * 60 - 3 * 3600, 18000), win(4.0, day("2027-01-01") + 11 * 3600, 7 * DAY), fable]);
+        assert_eq!((p.id.as_str(), p.seen), ("claude", 7));
+        assert_eq!(says("Current week (all models): 1% used \u{b7} resets Jan 1, 2pm", now).unwrap().windows[0].resets_at, day("2027-01-01") + 11 * 3600);
+        assert_eq!(says("Current week (all models): 0% used", now).unwrap().windows, [win(0.0, 0, 7 * DAY)]);
+        assert_eq!(says("/usage isn't available here", now), None);
     }
     #[test]
     fn reads_the_last_codex_line() {
