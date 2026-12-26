@@ -79,6 +79,40 @@ fn is_link(s: &str) -> bool {
     named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
 
+/// The chat of the Claude app a notification is about. The app says nothing about it in the text, but it
+/// keeps the notifications of a chat together under the name of that chat.
+pub fn claude(sender: &str, group: &str) -> Option<String> {
+    let id = group.strip_prefix("session-")?;
+    (sender.starts_with("Claude_") && is_name(id)).then(|| format!("claude://claude.ai/epitaxy/{id}"))
+}
+/// The chat of the Codex app. All a notification has of it is the title, and `index` is the list Codex keeps
+/// of its chats, one JSON object on a line. Of several with that title it is the one that was used last.
+pub fn codex(sender: &str, title: &str, index: &str) -> Option<String> {
+    if !sender.starts_with("OpenAI.Codex_") || title.is_empty() {
+        return None;
+    }
+    let chats = index.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
+    let at = |v: &serde_json::Value| v["updated_at"].as_str().unwrap_or("").to_string();
+    let chat = chats.filter(|v| v["thread_name"].as_str().is_some_and(|n| n.trim() == title)).max_by_key(at)?;
+    chat["id"].as_str().filter(|id| is_name(id)).map(|id| format!("codex://threads/{id}"))
+}
+/// The Dots of the Codex app write under their own name, which is not in the list of chats. `state` is what the
+/// app remembers of its window, the names of the Dots included. There is one address for all of them.
+pub fn dots(sender: &str, title: &str, state: &str) -> Option<String> {
+    let named = format!("\"display_name\":{}", serde_json::to_string(title).ok()?);
+    (sender.starts_with("OpenAI.Codex_") && !title.is_empty() && state.contains(&named)).then(|| "codex://dots".into())
+}
+/// An address from the settings, where `{tag}` stands for the name the program gave its notification.
+/// Programs that are web pages inside have the page in front of that name: `n#https://example.com#name`.
+pub fn tagged(address: &str, tag: &str) -> Option<String> {
+    let name = tag.rsplit('#').next().filter(|n| is_name(n))?;
+    Some(address.replace("{tag}", name)).filter(|l| is_link(l))
+}
+/// Nothing that could change the meaning of an address it is put into.
+fn is_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
 fn attr(tag: &str, name: &str) -> Option<String> {
     let mut at = 0;
     loop {
@@ -191,6 +225,35 @@ mod tests {
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
             assert_eq!(link(x), None, "{x}");
+        }
+    }
+    #[test]
+    fn finds_the_chat() {
+        let some = |l: &str| Some(l.to_string());
+        assert_eq!(claude("Claude_x!Claude", "session-local_3af0-ad"), some("claude://claude.ai/epitaxy/local_3af0-ad"));
+        for (s, g) in [("Claude_x!Claude", "session-"), ("Claude_x!Claude", "group-1"), ("Claude_x!Claude", "session-a/../b"), ("Claude_x!Claude", ""), ("Other", "session-local_1")] {
+            assert_eq!(claude(s, g), None, "{s} {g}");
+        }
+        let index = r#"{"id":"a-1","thread_name":"Trucks","updated_at":"2026-12-02T00:00:00Z"}
+            broken
+            {"id":"a-2","thread_name":"Trucks","updated_at":"2026-12-03T00:00:00Z"}
+            {"id":"a-3","thread_name":"Trucks","updated_at":"2026-12-01T00:00:00Z"}
+            {"id":"a?b","thread_name":"Odd","updated_at":"2026-12-01T00:00:00Z"}
+            {"thread_name":"None"}"#;
+        assert_eq!(codex("OpenAI.Codex_x!App", "Trucks", index), some("codex://threads/a-2"));
+        for t in ["", "trucks", "Odd", "None"] {
+            assert_eq!(codex("OpenAI.Codex_x!App", t, index), None, "{t}");
+        }
+        assert_eq!(codex("Other", "Trucks", index), None);
+        let state = r#"{"a":{"id":"1","display_name":"Knox \"K\"","color":"gray"},"b":{"display_name":""}}"#;
+        assert_eq!(dots("OpenAI.Codex_x!App", "Knox \"K\"", state), some("codex://dots"));
+        for (s, t) in [("OpenAI.Codex_x!App", "Knox"), ("OpenAI.Codex_x!App", ""), ("OpenAI.Codex_x!App", "gray"), ("Other", "Knox \"K\"")] {
+            assert_eq!(dots(s, t, state), None, "{s} {t}");
+        }
+        assert_eq!(tagged("chat://post/{tag}", "n#https://example.com#ab1"), some("chat://post/ab1"));
+        assert_eq!(tagged("chat://post/{tag}", "ab1"), some("chat://post/ab1"));
+        for (a, t) in [("chat://post/{tag}", ""), ("chat://post/{tag}", "n#https://example.com#"), ("chat://post/{tag}", "a b"), (r"C:\a.exe", "ab1"), ("file:///{tag}", "ab1")] {
+            assert_eq!(tagged(a, t), None, "{a} {t}");
         }
     }
     #[test]

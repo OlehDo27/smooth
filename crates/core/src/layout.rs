@@ -122,9 +122,40 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
     rect(within(at.0 - w / 2.0, work.x, work.right() - w), within(at.1 - h / 2.0, work.y, work.bottom() - h), w, h)
 }
 
+/// Where the buttons in the upper right corner of windows can be seen. `windows` go from front to back,
+/// `size` is that of the buttons of one.
+pub fn window_buttons(windows: &[Rect], size: (f32, f32)) -> Vec<Rect> {
+    let of = |r: &Rect| rect(r.right() - size.0, r.y, size.0, size.1);
+    let seen = |n: usize, b: &Rect| !windows[..n].iter().any(|w| w.contains(b.cx(), b.cy()));
+    windows.iter().enumerate().filter(|(_, r)| r.w > size.0 && r.h > size.1).map(|(n, r)| (n, of(r))).filter(|(n, b)| seen(*n, b)).map(|(_, b)| b).collect()
+}
+/// The nearest place to `x` for something `w` wide between `from` and `to` that covers none of the
+/// `taken` stretches, or `x` when there is no room at all.
+pub fn clear_of(x: f32, w: f32, (from, to): (f32, f32), taken: &[(f32, f32)]) -> f32 {
+    let free = |x: f32| x >= from && x + w <= to && !taken.iter().any(|t| x < t.1 && x + w > t.0);
+    let beside = taken.iter().flat_map(|t| [t.0 - w, t.1]);
+    [x].into_iter().chain(beside).filter(|x| free(*x)).min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs())).unwrap_or(x)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finds_the_buttons_that_can_be_seen() {
+        let (whole, left, right) = (rect(0.0, 0.0, 1920.0, 1040.0), rect(0.0, 0.0, 960.0, 1040.0), rect(960.0, 0.0, 960.0, 1040.0));
+        let size = (150.0, 40.0);
+        assert_eq!(window_buttons(&[left, right], size), [rect(810.0, 0.0, 150.0, 40.0), rect(1770.0, 0.0, 150.0, 40.0)]);
+        assert_eq!(window_buttons(&[whole, left], size), [rect(1770.0, 0.0, 150.0, 40.0)], "what is behind does not count");
+        assert_eq!(window_buttons(&[rect(0.0, 0.0, 100.0, 500.0)], size), []);
+    }
+    #[test]
+    fn goes_beside_what_is_taken() {
+        let all = (8.0, 1912.0);
+        assert_eq!(clear_of(900.0, 120.0, all, &[(1770.0, 1920.0)]), 900.0);
+        assert_eq!(clear_of(900.0, 120.0, all, &[(810.0, 960.0), (1770.0, 1920.0)]), 960.0);
+        assert_eq!(clear_of(1700.0, 120.0, all, &[(1770.0, 1920.0)]), 1650.0);
+        assert_eq!(clear_of(900.0, 120.0, all, &[(0.0, 1920.0)]), 900.0);
+    }
     #[test]
     fn a_whole_group_goes_where_it_begins() {
         let w = [100.0, 40.0, 200.0];

@@ -382,6 +382,12 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
     }
 }
+/// What is visible of a window, on the desktop: without the invisible edges that are there to be grabbed.
+pub fn frame(h: isize) -> Option<Rect> {
+    let mut q = RECT::default();
+    unsafe { DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()? };
+    Some(rect(q.left as f32, q.top as f32, (q.right - q.left) as f32, (q.bottom - q.top) as f32))
+}
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {

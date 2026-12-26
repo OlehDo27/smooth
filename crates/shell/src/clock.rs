@@ -11,11 +11,12 @@ use crate::win::{self, Button, Ev};
 use smooth_compose::parts::Lens;
 use smooth_compose::play::{Away, Carrier};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer};
-use smooth_core::config::{ClockKind, Config, Edge};
-use smooth_core::layout::{float, share};
+use smooth_core::config::{Along, ClockKind, Config, Edge};
+use smooth_core::layout::{clear_of, float, share, window_buttons};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::util::{self, Monitor};
+use smooth_platform::wins::{self, Win};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -32,6 +33,10 @@ const NEAR: f32 = 12.0;
 /// How often to look where the pointer is, while that matters.
 const LOOK: u64 = 90;
 const DRAG: i32 = 5;
+/// The three buttons of a window and a little more, on a screen that is not scaled.
+const BUTTONS: (f32, f32) = (150.0, 40.0);
+/// How long the way from the edge to a clock in the middle may take.
+const WAY: Duration = Duration::from_millis(700);
 
 pub struct Clock {
     m: Monitor,
@@ -53,6 +58,8 @@ pub struct Clock {
     out: bool,
     /// The pointer has just touched the edge.
     called: bool,
+    /// When the pointer was last at the edge.
+    touched: Option<Instant>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     hide_at: Option<Instant>,
 }
@@ -149,8 +156,26 @@ impl Clock {
         carrier.stow()?;
         face.glass.show()?;
         win::visible(input, true);
-        let mut c =
-            Clock { m: m.clone(), scale, show, input, gfx: gfx.clone(), _target: target, lens, _wall: layer, face, carrier, at, size, edge, out: false, called: false, region: vec![], hide_at: None };
+        let mut c = Clock {
+            m: m.clone(),
+            scale,
+            show,
+            input,
+            gfx: gfx.clone(),
+            _target: target,
+            lens,
+            _wall: layer,
+            face,
+            carrier,
+            at,
+            size,
+            edge,
+            out: false,
+            called: false,
+            touched: None,
+            region: vec![],
+            hide_at: None,
+        };
         c.move_to(at);
         Ok(c)
     }
@@ -216,19 +241,22 @@ impl Clock {
     fn outgrown(&self, st: &State) -> bool {
         views::size(st, &self.gfx.shared, Self::ctx(&self.m, self.scale), &What::Clock) != (self.face.rect.w, self.face.rect.h)
     }
-    fn come(&mut self, st: &State, motion: Motion, at: (i32, i32)) {
+    /// `taken`: what it must not cover, on the desktop.
+    fn come(&mut self, st: &State, motion: Motion, at: (i32, i32), taken: &[Rect]) {
         if std::mem::replace(&mut self.out, true) {
             return;
         }
         if let Some(e) = self.edge {
-            // Next to the pointer, wherever along the edge that is.
+            // Next to the pointer, wherever along the edge that is, unless it always comes out in the middle.
+            let at = if st.cfg.clock.along == Along::Middle { (self.m.x + self.m.w / 2, self.m.y + self.m.h / 2) } else { at };
             let (x, y) = ((at.0 - self.at.0) as f32 / self.scale, (at.1 - self.at.1) as f32 / self.scale);
             let r = &mut self.face.rect;
             let along = |at: f32, size: f32, all: i32| (at - size / 2.0).min(all as f32 / self.scale - size - MARGIN).max(MARGIN);
             if e.upright() {
                 r.y = along(y, r.h, self.size.1);
             } else {
-                r.x = along(x, r.w, self.size.0);
+                let taken: Vec<_> = taken.iter().map(|t| ((t.x - self.at.0 as f32) / self.scale, (t.right() - self.at.0 as f32) / self.scale)).collect();
+                r.x = clear_of(along(x, r.w, self.size.0), r.w, (MARGIN, self.size.0 as f32 / self.scale - MARGIN), if e == Edge::Top { &taken } else { &[] });
             }
             let _ = self.paint(st, motion, topic::CLOCK);
         }
@@ -364,21 +392,30 @@ impl App {
         let (over, bar) = (self.st.cfg.clock.over_full, self.game);
         let mut again = false;
         let mut came = false;
+        let (off_buttons, middle) = (self.st.cfg.clock.off_buttons, self.st.cfg.clock.along == Along::Middle);
         for c in &mut self.clocks {
             let floats = c.edge.is_none();
             let free = !bar && (floats && over || !self.covered.contains(&c.m.id));
             let near = c.held_by(at);
-            let wanted = free && if floats { !near || taken || ctrl && c.out } else { c.at_edge(at) || c.out && near };
+            let touches = free && c.at_edge(at);
+            let buttons = if touches && !c.out && off_buttons { buttons_on(&self.st.wins, &c.m) } else { vec![] };
+            // On the way to the button of a window. The edge is left to that window for as long.
+            let passing = buttons.iter().any(|b| b.contains(at.0 as f32, at.1 as f32));
+            if touches {
+                c.touched = Some(Instant::now());
+            }
+            let coming = middle && c.touched.is_some_and(|t| t.elapsed() < WAY);
+            let wanted = free && if floats { !near || taken || ctrl && c.out } else { touches && !passing || c.out && (near || coming) };
             if wanted && !c.out {
-                c.come(&self.st, self.motion, at);
+                c.come(&self.st, self.motion, at, &buttons);
                 came = true;
             } else if !wanted && c.out {
                 c.go(self.motion);
             }
-            c.called = false;
+            c.called = passing;
             c.mask(free);
             // Only a pointer that is on it, or has called it, has to be looked after.
-            again |= free && if floats { near } else { c.out };
+            again |= free && if floats { near } else { c.out || passing };
         }
         if came {
             self.stack();
@@ -468,6 +505,18 @@ impl App {
         self.dirty |= topic::CLOCK | topic::VIEW;
         self.watch_clocks();
     }
+}
+
+/// The buttons of the windows on a screen, as far as they can be seen.
+fn buttons_on(wins: &[Win], m: &Monitor) -> Vec<Rect> {
+    let (l, t, r, b) = (m.x as f32, m.y as f32, (m.x + m.w) as f32, (m.y + m.h) as f32);
+    // A maximised window hangs a little over the edges.
+    let within = |f: Rect| {
+        let (x, y) = (f.x.max(l), f.y.max(t));
+        rect(x, y, f.right().min(r) - x, f.bottom().min(b) - y)
+    };
+    let all: Vec<Rect> = wins.iter().filter(|w| !w.minimized && w.monitor == m.id).filter_map(|w| wins::frame(w.hwnd)).map(within).collect();
+    window_buttons(&all, (BUTTONS.0 * m.scale, BUTTONS.1 * m.scale))
 }
 
 /// Next to the clock it belongs to, towards the middle of the screen.

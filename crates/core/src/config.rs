@@ -48,6 +48,10 @@ choice!(
     /// The clock that is apart from the bar: none, one over everything, or one that comes out at an edge.
     ClockKind { Off, Floating, Edge }
 );
+choice!(
+    /// Where along its edge the clock comes out.
+    Along { Pointer, Middle }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -327,6 +331,9 @@ pub struct ScreenClock {
     /// Also over a video or a presentation. Games are left alone anyway.
     pub over_full: bool,
     pub edge: Edge,
+    pub along: Along,
+    /// Neither comes out nor stands where a window has its close button.
+    pub off_buttons: bool,
 }
 impl ScreenClock {
     /// The edge it comes out at. The one with the bar is taken.
@@ -383,6 +390,8 @@ pub struct Alerts {
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
+    /// Where a click on a notification leads, by the name Windows has for its program. See `toast::tagged`.
+    pub open: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -480,7 +489,19 @@ impl Default for Home {
 }
 impl Default for ScreenClock {
     fn default() -> Self {
-        Self { kind: ClockKind::Off, date: true, size: Size::Normal, screen: String::new(), everywhere: false, x: 1.0, y: 0.0, over_full: true, edge: Edge::Top }
+        Self {
+            kind: ClockKind::Off,
+            date: true,
+            size: Size::Normal,
+            screen: String::new(),
+            everywhere: false,
+            x: 1.0,
+            y: 0.0,
+            over_full: true,
+            edge: Edge::Top,
+            along: Along::Pointer,
+            off_buttons: true,
+        }
     }
 }
 impl Default for WeatherCfg {
@@ -495,7 +516,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![], open: BTreeMap::new() }
     }
 }
 impl Default for Games {

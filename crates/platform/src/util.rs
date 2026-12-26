@@ -74,6 +74,11 @@ pub fn reg_u32(root: HKEY, path: &str, name: &str) -> Option<u32> {
     let (mut v, mut n) = (0u32, 4u32);
     unsafe { RegGetValueW(root, &HSTRING::from(path), &HSTRING::from(name), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)) }.is_ok().then_some(v)
 }
+/// Whether a program here opens addresses that begin with this.
+pub fn has_scheme(scheme: &str) -> bool {
+    let mut k = HKEY::default();
+    unsafe { RegOpenKeyExW(HKEY_CLASSES_ROOT, &HSTRING::from(scheme), None, KEY_READ, &mut k).is_ok() && RegCloseKey(k).is_ok() }
+}
 pub fn reg_bytes(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>> {
     let (path, name) = (HSTRING::from(path), HSTRING::from(name));
     unsafe {

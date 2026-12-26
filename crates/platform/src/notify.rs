@@ -1,10 +1,10 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
-use smooth_core::toast::{face, lines, link, Face};
-use std::collections::HashSet;
+use smooth_core::toast::{claude, codex, dots, face, lines, link, tagged, Face};
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::CStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
@@ -23,6 +23,9 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// What the program calls it, and what it belongs to.
+    pub tag: String,
+    pub group: String,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -38,17 +41,38 @@ pub enum Cmd {
     Clear,
 }
 
+/// The address of the very thing a notification is about. `open` are addresses from the settings.
+pub fn leads_to(n: &Note, open: &BTreeMap<String, String>) -> Option<String> {
+    if n.link.is_some() {
+        return n.link.clone();
+    }
+    let kept = |file: &str| {
+        let home = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".codex")))?;
+        std::fs::read_to_string(home.join(file)).ok()
+    };
+    let to = match open.get(&n.aumid) {
+        Some(a) => tagged(a, &n.tag),
+        None if n.aumid.starts_with("OpenAI.Codex_") => {
+            let chat = kept("session_index.jsonl").and_then(|l| codex(&n.aumid, &n.title, &l));
+            chat.or_else(|| dots(&n.aumid, &n.title, &kept(".codex-global-state.json")?))
+        }
+        None => claude(&n.aumid, &n.group),
+    };
+    // Windows would offer to look for a program in its store.
+    to.filter(|l| l.split_once(':').is_some_and(|(s, _)| crate::util::has_scheme(s)))
+}
+
 /// Read them from the list that Windows itself keeps. The official way to the words of a notification brings
 /// some builds of Windows 11 down, along with whoever asked, as soon as there are three of them. It also leaves
 /// out the pictures. `None` when the list cannot be read or looks different than expected. `known` are those
 /// from the last time.
 fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
-    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
+    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime, n.Tag, n.\"Group\" FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
     let dir = std::env::var_os("LOCALAPPDATA")?;
     let db = Db::open(&Path::new(&dir).join(r"Microsoft\Windows\Notifications\wpndatabase.db"))?;
     let mut out = vec![];
     for id in ids {
-        let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
+        let Some([xml, sender, at, tag, group]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 5]>::try_from(r).ok()) else { continue };
         let mut lines = lines(&xml);
         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
         out.push(Note {
@@ -60,6 +84,8 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            tag,
+            group,
         });
     }
     Some(out)
@@ -87,6 +113,8 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        tag: String::new(),
+        group: String::new(),
     })
 }
 

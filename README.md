@@ -22,7 +22,8 @@ while a window reaches it: touch the edge of the screen and it comes out from un
 sides.
 
 **A clock apart from the bar**, if you want one: a small piece of glass over everything that disappears when the pointer comes
-to it, or one that comes out with the day and the date when you touch another edge of the screen. A click opens the calendar.
+to it, or one that comes out with the day and the date when you touch another edge of the screen, at the pointer or always in
+the middle, but never over the close button of a window. A click opens the calendar.
 
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
@@ -56,6 +57,9 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
+
+**Notifications of Claude and Codex** open the chat they are about, not just the window. Other programs that have an address
+for such things [can do the same](#a-click-that-leads-to-the-message).
 
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
 mode, colour picker, night light, and the icons other programs keep in the notification area.
@@ -149,6 +153,18 @@ a folder on your computer and nothing else. It can be switched off, and leaves o
 status line of Claude Code, which you can connect in the settings. Once connected, Smooth also runs `claude -p /usage` now and then,
 because the desktop app has no status line; Claude Code itself answers. Smooth never signs in anywhere for them. The pictures of
 people in notifications come from the list of notifications Windows keeps.
+
+## A click that leads to the message
+
+Programs that are web pages inside, chats most of all, name their notifications after the message. If yours opens addresses of its
+own, tell Smooth in `config.toml` what they look like, by the name Windows has for the program:
+
+```toml
+[alerts.open]
+"com.example.chat" = "example://post/{tag}"
+```
+
+`{tag}` is the name of the notification. Without such an address, or without a program for it, a click shows the window.
 
 ## Limits from anywhere
 

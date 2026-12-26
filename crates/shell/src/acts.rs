@@ -229,10 +229,11 @@ impl App {
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
-                match note {
-                    Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
-                    Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
-                    _ => {}
+                let Some(n) = note else { return };
+                match notify::leads_to(&n, &self.st.cfg.alerts.open) {
+                    Some(l) => self.act(Act::Url(l), at),
+                    None if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
+                    None => {}
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),

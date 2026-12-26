@@ -319,6 +319,8 @@ fn rows(l: &mut List, p: Page) {
                     let free = [(tr("Top"), Edge::Top), (tr("Left"), Edge::Left), (tr("Right"), Edge::Right), (tr("Bottom"), Edge::Bottom)].into_iter().filter(|e| e.1 != cfg.bar.edge);
                     let v: Vec<Pick> = free.map(|(name, e)| (name, side == e, Rc::new(move |c: &mut Config| c.clock.edge = e) as Change)).collect();
                     l.pick(tr("Edge"), tr("The one with the bar is taken"), &v);
+                    l.pick(tr("Comes out"), tr("Wherever you touch the edge"), picks!(cfg.clock.along, clock.along; tr("At the pointer") => Along::Pointer, tr("In the middle") => Along::Middle));
+                    l.toggle(tr("Keep off window buttons"), tr("Not where windows have their close button"), cfg.clock.off_buttons, |c| c.clock.off_buttons ^= true);
                     l.note(tr("Right-click the clock to come back here."));
                 }
             }
