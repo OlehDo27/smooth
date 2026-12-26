@@ -30,6 +30,8 @@ impl App {
         if at.slot == Slot::Menu {
             self.close_menu();
         }
+        // Whoever goes on with something else has no wish to quit.
+        self.st.leaving &= matches!(a, Act::Quit);
         match a {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
@@ -413,7 +415,12 @@ impl App {
                 self.close(false);
                 crate::pick::colour(&self.link);
             }
-            Act::Quit => self.quit(),
+            Act::Quit if self.st.leaving => self.quit(),
+            Act::Quit => {
+                self.st.leaving = true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Stay => self.dirty |= topic::VIEW,
             Act::RestartExplorer => util::thread("explorer", || {
                 let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
                 pids.dedup();

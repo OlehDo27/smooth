@@ -143,6 +143,15 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    fn choice(&mut self, title: &str, sub: &str, first: (&str, Act), last: (&str, Act)) {
+        let w = [first.0, last.0].iter().map(|t| self.ui.p.measure(t, 13.0, 600)).fold(0.0, f32::max) + 32.0;
+        if let Some(q) = self.row(title, sub, 2.0 * w + 8.0) {
+            for (n, ((label, act), kind)) in [(last, Kind::Primary), (first, Kind::Normal)].into_iter().enumerate() {
+                let r = rect(q.right() - w - n as f32 * (w + 8.0), q.cy() - 16.0, w, 32.0);
+                self.ui.button(r, None, label, kind, act).detail = format!("{title}, {sub}");
+            }
+        }
+    }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
@@ -522,7 +531,12 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
-            l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
+            if st.leaving {
+                // What stays is where the first click was, so that a second one by accident changes nothing.
+                l.choice(tr("Really quit?"), tr("The Windows taskbar comes back at once"), (tr("Quit"), Act::Quit), (tr("Stay"), Act::Stay));
+            } else {
+                l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit…"), Act::Quit);
+            }
         }
     }
 }

@@ -1661,6 +1661,7 @@ impl App {
         self.commit_field();
         self.set_field(None);
         self.st.moving = None;
+        self.st.leaving = false;
         if std::mem::take(&mut self.st.placing) {
             self.dirty |= topic::CLOCK;
         }

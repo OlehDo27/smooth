@@ -246,7 +246,10 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// Asks first; done again, it ends the program.
     Quit,
+    /// The answer to that is no.
+    Stay,
     RestartExplorer,
 }
 
@@ -453,6 +456,8 @@ pub struct State {
     pub left: Option<Option<usize>>,
     /// The clock apart from the bar waits to be put somewhere.
     pub placing: bool,
+    /// The settings ask whether to quit for good.
+    pub leaving: bool,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -542,6 +547,7 @@ impl State {
             renaming: None,
             left: None,
             placing: false,
+            leaving: false,
             clips: vec![],
             sort: Sort::All,
             selected: 0,

@@ -206,9 +206,6 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             if island == Island::Status {
                 v.push(i(g::CLOCK, tr("A clock apart from the bar"), Act::Open(What::Settings(Page::Clock))));
             }
-            if !island.fixed() && island.space().is_none() {
-                v.push(i(g::HIDE, tr("Hide from the bar"), set(move |c| c.bar.order.retain(|o| *o != island))));
-            }
             v.push(None);
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
@@ -216,8 +213,6 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
-                None,
-                i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
         }
