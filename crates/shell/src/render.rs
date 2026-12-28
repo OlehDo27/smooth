@@ -17,6 +17,7 @@ use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::Task;
+use smooth_core::tiles::Extent;
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
@@ -114,19 +115,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "start" => What::Start,
         // With the real apps and tiles of this computer.
-        "tiles" | "tiles-all" | "tiles-search" => {
+        "tiles" | "tiles-all" | "tiles-search" | "board" | "board-large" | "board-all" | "board-search" => {
             st.apps = os::apps::installed();
             let games = os::apps::steam();
             st.apps.extend(games.into_iter().filter(|g| !st.apps.iter().any(|a| a.name == g.name)).collect::<Vec<_>>());
             st.cfg.tiles.on = true;
             st.cfg.tiles.groups = os::start11::groups();
-            st.every = name == "tiles-all";
-            if name == "tiles-search" {
+            st.cfg.tiles.extent = match name {
+                "board" | "board-all" => Extent::Small,
+                "board-large" | "board-search" => Extent::Large,
+                _ => Extent::Full,
+            };
+            st.every = name.ends_with("-all");
+            if name.ends_with("-search") {
                 st.drafts.insert(Field::Search, TextBox::new("ble"));
                 st.field = Some(Field::Search);
                 st.results = crate::search::results(st, "ble");
             }
-            What::Tiles
+            st.start()
         }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
@@ -205,6 +211,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
+        "welcome3" => What::Welcome(3),
+        "welcome4" => {
+            st.files = crate::files::Files::Missing;
+            What::Welcome(4)
+        }
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),

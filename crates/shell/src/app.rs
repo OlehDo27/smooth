@@ -1,5 +1,6 @@
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
+use crate::files::Files;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
@@ -341,6 +342,7 @@ impl App {
         }
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
+            a.look_for_files();
             a.open(What::Welcome(0), None, None);
         }
         Ok(a)
@@ -789,7 +791,7 @@ impl App {
     pub fn raise_screens(&self) {
         for s in &self.screens {
             // A tray app's own popup must be free to appear over Quick settings.
-            if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
+            if self.tray_menu.as_ref().is_none_or(|menu| menu.input != s.input) {
                 s.raise();
             }
         }
@@ -1063,6 +1065,14 @@ impl App {
                 self.st.update.stage = Stage::Failed(e);
                 self.dirty |= topic::UPDATE;
             }
+            Msg::FileManager(done) => {
+                self.st.files = crate::files::stage();
+                self.dirty |= topic::VIEW;
+                match done {
+                    Ok(exe) => self.files_ready(&exe),
+                    Err(e) => self.say(tr("rustyfiles could not be installed"), &e),
+                }
+            }
             Msg::Agents(now) => {
                 if now != st.agents {
                     self.agents(now);
@@ -1270,7 +1280,7 @@ impl App {
         self.later(Tick::Apps, ms);
     }
     fn refresh_search(&mut self) {
-        if !matches!(self.panel(), Some(What::Start | What::Tiles)) {
+        if !matches!(self.panel(), Some(What::Start | What::Tiles | What::Board)) {
             return;
         }
         let q = self.st.draft(Field::Search).to_string();
@@ -1570,8 +1580,8 @@ impl App {
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
-            What::Start | What::Tiles => {
-                if *w == What::Tiles {
+            What::Start | What::Tiles | What::Board => {
+                if *w != What::Start {
                     self.st.every = false;
                     self.first_tiles();
                 }
@@ -1624,10 +1634,40 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.start11 = !smooth_platform::start11::groups().is_empty();
+                self.look_for_files();
                 self.st.claude_ready = crate::install::claude_ready();
             }
             _ => {}
         }
+    }
+    fn look_for_files(&mut self) {
+        if self.st.files != Files::Coming {
+            self.st.files = crate::files::stage();
+        }
+    }
+    pub fn add_files(&mut self) {
+        self.look_for_files();
+        if self.st.files == Files::Missing {
+            self.st.files = Files::Coming;
+            self.dirty |= topic::VIEW;
+            self.say("rustyfiles", tr("It is on its way and will be on the bar in a minute"));
+            crate::files::fetch(&self.link);
+        }
+    }
+    /// It gets a place on the bar, and its first window, where it asks whether folders should open in it.
+    fn files_ready(&mut self, exe: &std::path::Path) {
+        let id = exe.to_string_lossy().into_owned();
+        let mut pins = self.st.pins().to_vec();
+        if !pins.contains(&id) {
+            pins.push(id.clone());
+            self.set(|c| c.bar.pins = Some(pins));
+        }
+        self.apps_changed(0);
+        self.windows();
+        self.say(tr("rustyfiles is ready"), tr("It asks whether folders should open in it"));
+        util::thread("launch", move || {
+            os::apps::launch(&id, false);
+        });
     }
     /// Start without a single tile begins with those of Start11, or else with what was pinned.
     fn first_tiles(&mut self) {

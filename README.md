@@ -7,7 +7,9 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.4, early.** It runs, and it is careful with your taskbar, but it has been used on very few computers so
+> This is a fork of [fursonek/smooth](https://github.com/fursonek/smooth) with tiles, categories and a setup of its own.
+>
+> **State: 0.5, early.** It runs, and it is careful with your taskbar, but it has been used on very few computers so
 > far. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 ## What it does
@@ -98,12 +100,17 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Download `Smooth-Setup.exe` from the [latest release](https://github.com/OlehDo27/smooth/releases/latest) and start it. It installs Smooth
+for you alone, without administrator rights, and asks a few questions: colours, tiles, what to take over, and whether to bring
+[rustyfiles](https://github.com/gelenmedya/rustyfiles), a file manager that goes well with it. The [guide](docs/GUIDE.md)
+([по-русски](docs/GUIDE.ru.md)) explains tiles, categories and spaces.
+
+`smooth.exe` in the same place is the program without the setup:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
 smooth.exe              the real thing
-smooth.exe --install    copies it to your programs, with a shortcut
+smooth.exe --install    copies it to your programs, with a shortcut; --install --files brings rustyfiles too
 ```
 
 The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
@@ -142,7 +149,8 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/OlehDo27/smooth/releases) |
+| rustyfiles | nothing about you or your computer, to [GitHub](https://github.com/gelenmedya/rustyfiles/releases), once, if you let the setup bring it |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |

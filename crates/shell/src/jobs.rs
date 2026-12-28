@@ -59,6 +59,8 @@ pub enum Msg {
     Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
+    /// rustyfiles has been set up, and where it is, or what went wrong.
+    FileManager(Result<std::path::PathBuf, String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.

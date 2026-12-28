@@ -1,0 +1,40 @@
+# What a new installation begins with. Everything that is not here is as in `Config::default`.
+[general]
+size = "small"
+clock = "h24"
+
+[look]
+theme = "auto"
+glass = "live"
+tint = 0.34
+accent = "#fb923c"
+style = "springy"
+speed = "relaxed"
+
+[bar]
+edge = "bottom"
+order = ["cpu", "memory", "apps", "ai", "status", "pill"]
+all_screens = true
+hide = "never"
+reveal = "slide"
+start_button = false
+
+[clock]
+kind = "edge"
+edge = "top"
+along = "middle"
+size = "small"
+off_buttons = true
+
+[alerts]
+codes = false
+
+[feeds]
+clipboard = false
+
+[ai]
+t3 = false
+
+[tiles]
+on = true
+extent = "full"

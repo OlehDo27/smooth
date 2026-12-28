@@ -58,22 +58,32 @@ pub fn read(json: &str) -> Option<Release> {
     if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
         return None;
     }
-    let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
+    let f = asset(&v, REPO, FILE, LARGEST)?;
+    let r = Release { version: Version::parse(&text(&v, "tag_name"))?, notes: notes(&text(&v, "body")), url: f.url, api: f.api, size: f.size, sum: f.sum, page: text(&v, "html_url") };
+    r.page.starts_with(&format!("https://github.com/{REPO}/releases/")).then_some(r)
+}
+
+/// One file of a release, with what is needed to check it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asset {
+    pub url: String,
+    pub api: String,
+    pub size: u64,
+    /// SHA-256 in small hexadecimal letters.
+    pub sum: String,
+}
+/// A file of the newest release of another program.
+pub fn file_of(json: &str, repo: &str, name: &str, most: u64) -> Option<Asset> {
+    asset(&serde_json::from_str(json).ok()?, repo, name, most)
+}
+fn asset(v: &Value, repo: &str, name: &str, most: u64) -> Option<Asset> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == name)?;
     let digest = text(file, "digest").to_lowercase();
-    let r = Release {
-        version: Version::parse(&text(&v, "tag_name"))?,
-        notes: notes(&text(&v, "body")),
-        url: text(file, "browser_download_url"),
-        api: text(file, "url"),
-        size: file.get("size")?.as_u64()?,
-        sum: digest.strip_prefix("sha256:")?.into(),
-        page: text(&v, "html_url"),
-    };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
-        && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
-    let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
-    (ours && whole).then_some(r)
+    let f = Asset { url: text(file, "browser_download_url"), api: text(file, "url"), size: file.get("size")?.as_u64()?, sum: digest.strip_prefix("sha256:")?.into() };
+    let theirs = f.url.starts_with(&format!("https://github.com/{repo}/releases/download/")) && f.api.starts_with(&format!("https://api.github.com/repos/{repo}/releases/assets/"));
+    let whole = f.sum.len() == 64 && f.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=most).contains(&f.size);
+    (theirs && whole).then_some(f)
 }
 
 /// The Markdown of a release as plain lines.
@@ -196,6 +206,15 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/OlehDo27/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/OlehDo27/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
+    }
+    #[test]
+    fn a_file_of_somebody_else() {
+        let json = r#"{"assets": [{"name": "x-Setup.exe", "size": 5, "digest": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "url": "https://api.github.com/repos/a/x/releases/assets/7", "browser_download_url": "https://github.com/a/x/releases/download/v1/x-Setup.exe"}]}"#;
+        assert_eq!(file_of(json, "a/x", "x-Setup.exe", 10).map(|f| f.size), Some(5));
+        for (repo, name, most) in [("b/x", "x-Setup.exe", 10), ("a/x", "y-Setup.exe", 10), ("a/x", "x-Setup.exe", 4)] {
+            assert_eq!(file_of(json, repo, name, most), None);
+        }
     }
     #[test]
     fn told_once() {

@@ -6,10 +6,12 @@ use crate::state::*;
 use crate::ui::*;
 
 use smooth_core::i18n::tr;
-use smooth_core::tiles::{self, Placed, Size, Tile};
+use smooth_core::tiles::{self, Extent, Placed, Size, Tile, COLUMN, SPAN, UNIT};
 use smooth_core::{rect, Rect};
 
 const RAIL: f32 = 46.0;
+/// What a panel keeps free around everything.
+const PAD: f32 = 12.0;
 /// The grid begins a little to the right of the rail, so that the highlight of a tile fits.
 const LEFT: f32 = 2.0;
 const ROUND: f32 = 5.0;
@@ -22,8 +24,14 @@ fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
-/// What is left of the screen beside the rail and the bar.
+/// What is left beside the rail: of the panel, or of the screen without the bar.
 fn room(st: &State, ctx: Ctx) -> Rect {
+    if st.cfg.tiles.extent != Extent::Full {
+        let (w, h) = board(st, ctx);
+        let mut a = rect(0.0, 0.0, w, h).inset(PAD, PAD);
+        a.cut_left(RAIL);
+        return a;
+    }
     let edge = st.cfg.bar.edge;
     let mut a = layout::beside(edge, rect(0.0, 0.0, ctx.w, ctx.h), layout::strip(edge) + 2.0);
     a.cut_left(RAIL);
@@ -51,6 +59,27 @@ pub fn draw(ui: &mut Ui) {
         let h = if st.every { all(st, a.w).1 } else { st.tiles().arrange(width(st, ctx)).1 };
         ui.out.body = Some((a, h + 28.0));
     }
+    rail(ui, rect(a.x - RAIL, a.y, RAIL, a.h));
+}
+
+/// The panel: as wide as its columns, or as the search while something is typed.
+pub fn board(st: &State, ctx: Ctx) -> (f32, f32) {
+    if searching(st) {
+        return start::size(st, ctx);
+    }
+    let (columns, h) = st.cfg.tiles.extent.panel(ctx.w).unwrap_or((1, 600.0));
+    let w = (columns - 1) as f32 * COLUMN + SPAN as f32 * UNIT + LEFT + RAIL + 2.0 * PAD;
+    (w.min(ctx.w - 24.0), h.min(ctx.h - 90.0))
+}
+pub fn draw_board(ui: &mut Ui) {
+    let (st, ctx) = (ui.st, ui.ctx);
+    if searching(st) {
+        start::search(ui, ui.p.area());
+        return;
+    }
+    let a = room(st, ctx);
+    let h = if st.every { all(st, a.w).1 } else { st.tiles().arrange(width(st, ctx)).1 };
+    ui.out.body = Some((a, h + 12.0));
     rail(ui, rect(a.x - RAIL, a.y, RAIL, a.h));
 }
 

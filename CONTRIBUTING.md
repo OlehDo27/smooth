@@ -37,6 +37,9 @@ cargo test --workspace
 2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows.
 3. Commit, then `git tag vx.y.z` and `git push origin main vx.y.z`.
 
+The release gets the program twice: as `smooth.exe`, which running copies look for, and as `Smooth-Setup.exe`. It is the name that makes it a
+setup. What a new installation begins with is in `crates/core/src/first.toml`, and for rustyfiles in `rustyfiles.toml` next to it.
+
 [The workflow](.github/workflows/release.yml) compares the three, tests, builds and publishes. Every copy of Smooth offers the new version within six hours,
 so try the build before the tag. To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one.
 

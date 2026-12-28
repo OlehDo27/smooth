@@ -1,12 +1,14 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
+use crate::files::Files;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
+use smooth_core::tiles::Extent;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -212,6 +214,11 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+            match st.files {
+                Files::There => {}
+                Files::Coming => l.note(tr("rustyfiles is on its way.")),
+                Files::Missing => l.button("rustyfiles", tr("A fast file manager that goes with Smooth"), tr("Install"), Act::AddFiles),
+            }
         }
         Page::Look => {
             l.section(tr("Glass"));
@@ -357,7 +364,10 @@ fn rows(l: &mut List, p: Page) {
             );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
-            l.toggle(tr("Tiles over the whole screen"), tr("In groups, as Windows 10 had them. Drag to arrange, right click for the size"), cfg.tiles.on, |c| c.tiles.on ^= true);
+            l.toggle(tr("Tiles"), tr("In groups, as Windows 10 had them. Drag to arrange, right click for the size"), cfg.tiles.on, |c| c.tiles.on ^= true);
+            if cfg.tiles.on {
+                l.pick(tr("How large"), "", picks!(cfg.tiles.extent, tiles.extent; tr("Small panel") => Extent::Small, tr("Large panel") => Extent::Large, tr("Whole screen") => Extent::Full));
+            }
             if cfg.tiles.on && st.start11 {
                 l.button(tr("Groups from Start11"), tr("Replaces the tiles that are there now"), tr("Take over"), Act::TakeStart11);
             }

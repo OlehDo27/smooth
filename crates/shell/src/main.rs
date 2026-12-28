@@ -4,6 +4,7 @@ mod app;
 mod clips;
 mod clock;
 mod drop;
+mod files;
 mod guard;
 mod icons;
 mod input;
@@ -33,8 +34,8 @@ const HELP: &str = "smooth [option]
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
   --restore     bring the Windows taskbar back
-  --install     copy to your programs, with a shortcut
-  --uninstall   remove that copy
+  --install     copy to your programs, with a shortcut; with --files also rustyfiles
+  --uninstall   remove that copy; with --quiet nothing is asked, and your settings stay
   --version";
 
 /// How long to wait for Explorer where there is nothing else to do.
@@ -57,6 +58,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_polish(util::system_look().polish);
     match first {
+        "" if install::is_setup() => end(install::setup()),
         "" | "--try" => run(first == "--try"),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
@@ -75,8 +77,16 @@ fn main() {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
-        "--install" => end(install::install()),
-        "--uninstall" => end(install::uninstall()),
+        "--install" => {
+            end(install::install());
+            if arg(1) == "--files" {
+                if let Err(e) = files::add() {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "--uninstall" => end(install::uninstall(arg(1) == "--quiet")),
         "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),

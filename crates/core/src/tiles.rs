@@ -113,6 +113,28 @@ impl Group {
     }
 }
 
+/// How much of the screen the tiles take.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Extent {
+    #[default]
+    Full,
+    /// A panel with as many columns as fit well, three at most.
+    Large,
+    /// A panel with one column.
+    Small,
+}
+impl Extent {
+    /// How many columns, and how tall the panel is; `None` for all of the screen.
+    pub fn panel(self, width: f32) -> Option<(u8, f32)> {
+        match self {
+            Extent::Full => None,
+            Extent::Large => Some((((width * 0.72 / COLUMN) as u8).clamp(1, 3), 760.0)),
+            Extent::Small => Some((1, 600.0)),
+        }
+    }
+}
+
 /// Where something that is being moved would go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -125,8 +147,9 @@ pub enum Target {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tiles {
-    /// Start covers the screen with tiles instead of growing out of the pill.
+    /// Start shows tiles instead of a list of what is pinned.
     pub on: bool,
+    pub extent: Extent,
     pub groups: Vec<Group>,
 }
 
@@ -320,7 +343,7 @@ pub fn start11(groups: &[(String, Vec<String>)]) -> Vec<Group> {
         };
         out.push(g);
     }
-    let mut t = Tiles { on: true, groups: out };
+    let mut t = Tiles { on: true, groups: out, ..Default::default() };
     t.repair();
     t.groups
 }
@@ -332,7 +355,7 @@ mod tests {
         Tile { app: app.into(), size, x, y }
     }
     fn one(tiles: Vec<Tile>) -> Tiles {
-        Tiles { on: true, groups: vec![Group { tiles, ..Default::default() }] }
+        Tiles { on: true, groups: vec![Group { tiles, ..Default::default() }], ..Default::default() }
     }
     fn apart(t: &Tiles) -> bool {
         t.groups.iter().all(|g| g.tiles.iter().enumerate().all(|(i, a)| a.x + a.size.cells().0 <= SPAN && g.tiles[i + 1..].iter().all(|b| !a.meets(b))))
@@ -382,6 +405,11 @@ mod tests {
         assert_eq!((v.groups.len(), v.groups[1].column), (2, 3));
     }
     #[test]
+    fn a_panel_has_room_for_whole_columns() {
+        assert_eq!([1280.0, 1920.0, 3840.0].map(|w| Extent::Large.panel(w).unwrap().0), [2, 3, 3]);
+        assert_eq!((Extent::Small.panel(800.0).unwrap().0, Extent::Full.panel(800.0)), (1, None));
+    }
+    #[test]
     fn moving_never_loses_or_stacks_anything() {
         use Size::*;
         let base = Tiles {
@@ -390,6 +418,7 @@ mod tests {
                 Group { tiles: vec![t("a", Wide, 0, 0), t("b", Small, 4, 0), t("c", Medium, 0, 2), t("d", Large, 2, 2)], ..Default::default() },
                 Group { column: 1, tiles: vec![t("e", Medium, 4, 0), t("f", Small, 0, 0)], ..Default::default() },
             ],
+            ..Default::default()
         };
         for g in 0..2 {
             for i in 0..base.groups[g].tiles.len() {
@@ -411,7 +440,7 @@ mod tests {
     #[test]
     fn groups_change_places() {
         let g = |n: &str, column| Group { name: n.into(), column, tiles: vec![t(n, Size::Medium, 0, 0)], ..Default::default() };
-        let mut v = Tiles { on: true, groups: vec![g("a", 0), g("b", 0), g("c", 1)] };
+        let mut v = Tiles { on: true, groups: vec![g("a", 0), g("b", 0), g("c", 1)], ..Default::default() };
         let names = |v: &Tiles| v.groups.iter().map(|g| format!("{}{}", g.name, g.column)).collect::<Vec<_>>().join(" ");
         v.move_group(0, 1, 1);
         assert_eq!(names(&v), "b0 c1 a1");
@@ -421,7 +450,7 @@ mod tests {
     #[test]
     fn columns_that_do_not_fit_go_below() {
         let g = |column| Group { column, tiles: vec![t("x", Size::Medium, 0, 0)], ..Default::default() };
-        let v = Tiles { on: true, groups: vec![g(0), g(1), g(2)] };
+        let v = Tiles { on: true, groups: vec![g(0), g(1), g(2)], ..Default::default() };
         assert_eq!((Tiles::fit(1874.0), Tiles::fit(380.0), Tiles::fit(10.0)), (4, 1, 1));
         let (wide, h) = v.arrange(1874.0);
         assert!(wide.iter().all(|p| p.head.y == 0.0) && h == HEAD + 2.0 * UNIT);

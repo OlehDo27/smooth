@@ -3,6 +3,26 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.0
+
+### New
+
+- One file to download: `Smooth-Setup.exe` installs Smooth, asks a few questions and, if you like, brings the file manager rustyfiles.
+- Start can show tiles in groups, in a small panel, a large one, or over the whole screen. Drag to arrange them, right-click for the size.
+- Apps on the bar can be put into up to four categories, and there can be empty room between the islands.
+- The bar can stand on the left or on the right.
+- A clock of its own: over everything, or one that comes out at an edge of the screen.
+- Win+Space and Alt+Space show the languages of the keyboard.
+- A click on a notification of Claude or Codex opens the chat it is about.
+
+### Better
+
+- Only the settings can quit Smooth, and they ask first.
+- What a new installation begins with has changed. Your own settings stay as they are.
+
+How all of this works is in the [guide](https://github.com/OlehDo27/smooth/blob/v0.5.0/docs/GUIDE.md), also
+[in Russian](https://github.com/OlehDo27/smooth/blob/v0.5.0/docs/GUIDE.ru.md).
+
 ## 0.4.1
 
 ### Fixed

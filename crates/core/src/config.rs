@@ -608,8 +608,12 @@ impl Config {
         self.tiles.repair();
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
+    /// What somebody begins with who has no settings yet.
+    pub fn first() -> Config {
+        Config::parse(include_str!("first.toml"))
+    }
     pub fn load(path: &Path) -> Config {
-        let Some(t) = crate::store::read(path) else { return Config::default() };
+        let Some(t) = crate::store::read(path) else { return Config::first() };
         if t.parse::<toml::Table>().is_err() {
             // A slip made by hand would otherwise be lost for good with the next change.
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
@@ -717,6 +721,21 @@ mod tests {
     fn limits_count_down_unless_told_otherwise() {
         let ai = |s: &str| Config::parse(s).ai;
         assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
+    }
+    #[test]
+    fn a_new_installation() {
+        let c = Config::load(Path::new("nowhere/config.toml"));
+        assert_eq!((c.bar.hide, c.clock.kind, c.clock.along, c.tiles.on, c.general.updates), (Hide::Never, ClockKind::Edge, Along::Middle, true, true));
+        // Nothing in it is misspelt, and nothing in it belongs to one computer.
+        let (mine, all) = (include_str!("first.toml").parse::<toml::Table>().unwrap(), toml::Table::try_from(&c).unwrap());
+        for (section, keys) in &mine {
+            for (k, v) in keys.as_table().unwrap() {
+                let got = &all[section][k];
+                assert!(got == v || matches!((got, v), (toml::Value::Float(a), toml::Value::Float(b)) if (a - b).abs() < 1e-6), "{section}.{k}: {got}");
+            }
+        }
+        assert!(c.bar.pins.is_none() && c.bar.categories.is_empty() && c.bar.spaces.is_empty() && c.tiles.groups.is_empty() && c.clock.screen.is_empty() && !c.general.welcomed);
+        assert!(!include_str!("rustyfiles.toml").contains(":\\") && include_str!("rustyfiles.toml").parse::<toml::Table>().is_ok());
     }
     #[test]
     fn a_broken_file_is_kept() {

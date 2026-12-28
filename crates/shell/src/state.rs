@@ -1,4 +1,5 @@
 //! Everything the interface can show, and everything it can ask for.
+use crate::files::Files;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
@@ -11,7 +12,7 @@ use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
-use smooth_core::tiles::Tiles;
+use smooth_core::tiles::{Extent, Tiles};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -29,6 +30,8 @@ pub enum What {
     Start,
     /// Start over the whole screen.
     Tiles,
+    /// The same tiles in a panel.
+    Board,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -241,6 +244,12 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    /// Whether the first run brings rustyfiles too.
+    WithFiles(bool),
+    /// Fetch rustyfiles and set it up.
+    AddFiles,
+    /// The end of the first run.
+    Begin,
     ClaudeSetup,
     /// Ask for a new version now.
     LookForUpdate,
@@ -474,6 +483,9 @@ pub struct State {
     pub autostart: bool,
     /// Start11 has groups that could be taken over.
     pub start11: bool,
+    /// Whether rustyfiles is there, and whether the first run is to bring it.
+    pub files: Files,
+    pub with_files: bool,
 }
 
 impl State {
@@ -560,6 +572,8 @@ impl State {
             claude_ready: false,
             autostart: false,
             start11: false,
+            files: Files::There,
+            with_files: true,
         }
     }
     /// The apps as they stand on the bar, in their categories. One is there only while something in it is open.
@@ -634,10 +648,10 @@ impl State {
     }
     /// What the Windows key opens.
     pub fn start(&self) -> What {
-        if self.cfg.tiles.on {
-            What::Tiles
-        } else {
-            What::Start
+        match self.cfg.tiles.extent {
+            _ if !self.cfg.tiles.on => What::Start,
+            Extent::Full => What::Tiles,
+            _ => What::Board,
         }
     }
     pub fn tiles(&self) -> &Tiles {

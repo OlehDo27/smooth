@@ -394,6 +394,17 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
+            Act::WithFiles(on) => {
+                self.st.with_files = on;
+                self.dirty |= topic::VIEW;
+            }
+            Act::AddFiles => self.add_files(),
+            Act::Begin => {
+                self.close(true);
+                if self.st.with_files {
+                    self.add_files();
+                }
+            }
             Act::ClaudeSetup => {
                 match crate::install::claude_setup() {
                     Ok(()) => self.say("Claude Code", tr("Connected. The limits appear in a moment.")),
@@ -487,7 +498,7 @@ impl App {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
-        if matches!(self.panel(), Some(What::Start | What::Tiles)) {
+        if matches!(self.panel(), Some(What::Start | What::Tiles | What::Board)) {
             self.close(true);
         }
     }

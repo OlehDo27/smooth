@@ -45,7 +45,7 @@ pub fn set_autostart(on: bool) -> Done {
     }
 }
 
-fn folder(var: &str, rest: &str) -> PathBuf {
+pub fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
@@ -65,6 +65,24 @@ fn stop(file: &Path) -> Done {
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(wrong(tr("Smooth is still running")))
+}
+
+/// The downloaded file is the program under another name, also as `Smooth-Setup (1).exe`.
+pub fn is_setup() -> bool {
+    named_setup(&exe())
+}
+fn named_setup(exe: &Path) -> bool {
+    exe.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("smooth-setup"))
+}
+/// What a double click on it does: install, and show the first questions. Over an older copy everything stays as it was.
+pub fn setup() -> Done {
+    if crate::win::another() {
+        return Err(wrong(tr("Another copy of Smooth is running, and it can update itself. To install this one, quit that one first: Settings, About.")));
+    }
+    if !util::data_dir().join("config.toml").exists() {
+        set_autostart(true)?;
+    }
+    install()
 }
 
 /// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
@@ -87,6 +105,7 @@ pub fn install() -> Done {
         ("DisplayIcon", &path),
         ("InstallLocation", &home().to_string_lossy()),
         ("UninstallString", &format!("\"{path}\" --uninstall")),
+        ("QuietUninstallString", &format!("\"{path}\" --uninstall --quiet")),
     ] {
         util::reg_set_text(HKEY_CURRENT_USER, REMOVE, k, v)?;
     }
@@ -98,7 +117,8 @@ pub fn install() -> Done {
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
             util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
         }
-        Command::new(&to).spawn().map_err(wrong)?;
+        // A test must not take the taskbar of whoever runs it.
+        Command::new(&to).args(std::env::var_os("SMOOTH_TEST").map(|_| "--try")).spawn().map_err(wrong)?;
     }
     Ok(())
 }
@@ -114,9 +134,14 @@ pub fn refresh() {
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
 }
 
-/// Undo all of it. Settings and lists are deleted only when the user says so.
-pub fn uninstall() -> Done {
-    let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
+/// Undo all of it. Settings and lists are deleted only when the user says so; `quiet`: nobody is asked, and they stay.
+pub fn uninstall(quiet: bool) -> Done {
+    let ask = |text: &str, kind| unsafe {
+        if quiet {
+            return IDYES;
+        }
+        MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND)
+    };
     if ask(tr("Remove Smooth from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
@@ -132,7 +157,7 @@ pub fn uninstall() -> Done {
     }
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder somebody chose may hold more than our files.
-    let ours = util::chosen_dir().is_none() && util::data_dir().exists();
+    let ours = !quiet && util::chosen_dir().is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
     }
@@ -275,4 +300,15 @@ pub fn claude_line() {
         out += &format!(" · {} {:.0}%{left}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
     }
     println!("{out}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_name_makes_the_setup() {
+        let is = |n: &str| named_setup(Path::new(n));
+        assert!(is(r"C:\Downloads\Smooth-Setup.exe") && is("smooth-setup (2).exe"));
+        assert!(!is(r"C:\Smooth-Setup\smooth.exe") && !is("smooth.new.exe") && !is("setup.exe"));
+    }
 }

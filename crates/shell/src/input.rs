@@ -169,11 +169,11 @@ impl App {
                         self.grab = Grab::Island(i);
                         self.drag_island(n, i, self.on_bar((x, y)));
                     }
-                    (Slot::Full, Some(key)) if far > APP_DRAG => {
-                        let (place, px, py) = (*place, *px, *py);
-                        let Some(r) = self.screens[n].spot(Slot::Full, place).map(|s| s.1) else { return };
+                    (slot, Some(key)) if far > APP_DRAG && Some(*slot) == self.tiles_at() => {
+                        let (slot, place, px, py) = (*slot, *place, *px, *py);
+                        let Some(r) = self.screens[n].spot(slot, place).map(|s| s.1) else { return };
                         self.hide_tip();
-                        self.feel(n, Slot::Full, place, None);
+                        self.feel(n, slot, place, None);
                         self.set_field(self.home_field());
                         let mut at = key[1..].split('.').filter_map(|s| s.parse().ok());
                         let Some(group) = at.next() else { return };
@@ -609,12 +609,20 @@ impl App {
         }
     }
 
+    /// Where the tiles are, if they are open.
+    fn tiles_at(&self) -> Option<Slot> {
+        match self.panel()? {
+            What::Tiles => Some(Slot::Full),
+            What::Board => Some(Slot::Bar(Island::Pill)),
+            _ => None,
+        }
+    }
     /// The picture of a tile follows the pointer, and the others show how it would be.
     fn drag_tile(&mut self, n: usize, x: f32, y: f32) {
         let Grab::Tile(was, group, tile, grip) = &self.grab else { return };
         let (group, tile) = (*group, *tile);
         let width = crate::views::tiles::width(&self.st, self.screens[n].ctx);
-        let Some((bx, by)) = self.screens[n].surface(Slot::Full).and_then(|s| s.page.inside(x, y)) else { return };
+        let Some((bx, by)) = self.tiles_at().and_then(|s| self.screens[n].surface(s)).and_then(|s| s.page.inside(x - s.rect.x, y - s.rect.y)) else { return };
         let (bx, by) = crate::views::tiles::on_grid(bx, by);
         let mut tiles = was.clone();
         let now = match tile {
@@ -799,7 +807,7 @@ impl App {
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
-            What::Start | What::Tiles => Some(Field::Search),
+            What::Start | What::Tiles | What::Board => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             _ => None,
         }
@@ -896,7 +904,7 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
-        let tiles = self.panel() == Some(&What::Tiles);
+        let tiles = self.tiles_at().is_some();
         let searching = (tiles || self.panel() == Some(&What::Start)) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
@@ -943,8 +951,7 @@ impl App {
                 } else if let Some(f) = self.st.field {
                     self.submit(f);
                 } else if let Some(What::Welcome(n)) = self.panel() {
-                    let next = if *n < 2 { Act::Open(What::Welcome(n + 1)) } else { Act::Close };
-                    self.act(next, self.keyboard());
+                    self.act(crate::views::welcome::next(*n), self.keyboard());
                 }
                 return;
             }

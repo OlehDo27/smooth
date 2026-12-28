@@ -354,6 +354,19 @@ pub fn caret(h: isize, x: i32, y: i32, height: i32) {
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }
 }
+/// Whether a copy with other settings is running, one that somebody carries around in a folder.
+pub fn another() -> bool {
+    unsafe {
+        let mut h = None;
+        while let Ok(next) = FindWindowExW(None, h, HOST, None) {
+            if FindWindowExW(None, h, HOST, &home()).ok() != Some(next) {
+                return true;
+            }
+            h = Some(next);
+        }
+        false
+    }
+}
 /// Send a request to the instance that is already running.
 pub fn call(c: Call) -> Option<u32> {
     unsafe {
